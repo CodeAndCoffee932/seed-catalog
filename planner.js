@@ -144,7 +144,7 @@ const Planner = (() => {
       const space = e.part * area(bed);
       const stay = first.filter((x) => x !== e).concat(result);
       const best = seeds.filter((s) => familyOf(s.type) && familyOf(s.type) !== familyOf(e.type) && need(s.type) <= space + 1e-6
-        && (bed.sun !== 'part' || CROPS[s.type].shade) && !result.some((r) => r.seedId === s.id) && !lastGrown(familyOf(s.type), bed, year, plans))
+        && (bed.sun === 'full' || CROPS[s.type].shade) && !result.some((r) => r.seedId === s.id) && !lastGrown(familyOf(s.type), bed, year, plans))
         .map((s) => ({ s, job: Guide.second(s, year).at(-1), 
           // Reusing a family already in this bed leaves the other beds open to it next year.
           points: stay.reduce((sum, x) => sum + Guide.match(s, x).score * 5, 0) + (first.some((x) => familyOf(x.type) === familyOf(s.type)) ? 8 : 0),

@@ -224,6 +224,7 @@ function showScan() {
       status.textContent = 'Reading the photo…';
       try {
         const code = await Scanner.readPhoto(file);
+        if (!sheet.open || !status.isConnected) return; // the scan screen was closed while reading
         if (code) handleCode(code);
         else status.textContent = 'No barcode found. Try a closer, sharper photo, or type the number.';
       } catch (err) { console.error(err); status.textContent = 'That photo could not be read. Try another, or type the number.'; }
@@ -375,9 +376,10 @@ function showPlan() {
   const area = h('div', {});
   const frostBox = (value, from, to, save) => {
     const box = h('input', { type: 'date', required: true, min: `${year}-${from}`, max: `${year}-${to}`, value: `${year}-${value}` });
-    box.addEventListener('change', () => {
+    box.addEventListener('change', async () => {
       if (!box.value || !box.validity.valid) { toast('That date is outside the usual range.'); return; }
       save(box.value.slice(5));
+      try { await Garden.refresh(); } catch (err) { fail('The garden plan was not updated. Try again.')(err); }
       drawPlan(); draw();
     });
     return box;
@@ -533,6 +535,7 @@ async function showForm(seed, barcode = '') {
       await Store.save(next, picker.photos, picker.removed);
       seeds = [...seeds.filter((x) => x.id !== next.id), next];
       navigator.storage?.persist?.().catch(() => {}); // asks the phone not to clear the data
+      if (!isNew && (next.type !== s.type || next.days !== s.days)) await Garden.refresh(next.id);
       closeSheet(); draw(); toast(`${next.name} saved.`);
     } catch (err) {
       save.disabled = false;
@@ -617,6 +620,7 @@ function showBackup() {
         if (data.fallFrost) Guide.setFallFrost(data.fallFrost);
         seeds = await Store.allSeeds();
         await Garden.load();
+        if (!data.garden) await Garden.refresh(); // the frost dates may have changed
         closeSheet(); draw(); toast(`${data.seeds.length} seeds restored.`);
       } catch (err) { fail(err.message || 'That backup could not be opened.')(err); }
     }),

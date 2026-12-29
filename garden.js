@@ -183,13 +183,13 @@ const Garden = (() => {
   /* ---------- Tracing ---------- */
   const backTo = (screen) => async () => { screen(); return false; }; // "Back" opens the last screen instead of closing
 
-  function trace() {
-    const points = [];
+  function trace(points = []) {
     let map;
     const next = h('button', { type: 'button', className: 'wide', disabled: true, onclick: () => showBedForm({ points }) }, 'Next');
     const undo = h('button', { type: 'button', className: 'second small', disabled: true, onclick: () => { points.pop(); map.drawTrace(); check(); } }, 'Undo corner');
     const check = () => { next.disabled = points.length < 3; undo.disabled = !points.length; };
     const { spot, button } = zoomer((zoom) => { map = drawMap({ zoom, trace: points, onTap: check }); return map.el; });
+    check();
     openSheet('Mark an area', [
       h('p', {}, 'Tap each corner in order, going around the edge. Zoom in for small beds.'),
       spot, h('div', { className: 'row' }, button, undo), next,
@@ -239,7 +239,7 @@ const Garden = (() => {
       if (!(await ask(`Delete ${bed.name}?`, 'This removes the label and what was planned there, including past years.', 'Delete'))) return;
       const plans = Object.fromEntries(Object.entries(garden.plans).map(([y, p]) => [y, Object.fromEntries(Object.entries(p).filter(([id]) => id !== bed.id))]));
       try { await keep({ ...garden, beds: beds().filter((b) => b.id !== bed.id), plans }); show(); } catch (err) { fail('The label was not deleted. Try again.')(err); }
-    } }, 'Delete label')), { closeLabel: 'Back', leave: backTo(show) });
+    } }, 'Delete label')), { closeLabel: 'Back', leave: backTo(isNew ? () => trace(bed.points) : show) });
   }
 
   /* ---------- One bed ---------- */
@@ -247,6 +247,21 @@ const Garden = (() => {
   function rebuild(bed, entries, year) {
     const first = Planner.share(bed, entries.filter((e) => e.round === 1));
     return [...first, ...Planner.summer(bed, first, seeds.filter((s) => s.qty > 0 && Planner.CROPS[s.type]), year, garden.plans)];
+  }
+
+  /* Brings this year's plan up to date after a seed's type or days, or a frost date, changes. */
+  async function refresh(seedId = null) {
+    const year = Guide.season();
+    if (!garden?.plans?.[year]) return;
+    const plan = { ...planFor(year) };
+    for (const bed of beds()) {
+      const entries = plan[bed.id];
+      if (!entries?.length || (seedId && !entries.some((e) => e.seedId === seedId))) continue;
+      const now = entries.map((e) => ({ ...e, type: seeds.find((s) => s.id === e.seedId)?.type ?? e.type }))
+        .filter((e) => Planner.CROPS[e.type]);
+      plan[bed.id] = rebuild(bed, now, year);
+    }
+    await keep({ ...garden, plans: { ...garden.plans, [year]: plan } });
   }
 
   function showBed(bed) {
@@ -299,5 +314,5 @@ const Garden = (() => {
     ], { closeLabel: 'Back', leave: backTo(show) });
   }
 
-  return { load, show, placesFor };
+  return { load, show, placesFor, refresh };
 })();

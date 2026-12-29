@@ -20,6 +20,7 @@ const Store = (() => {
       req.onsuccess = () => {
         // Lets a newer copy of the app, open in another window, upgrade the database.
         req.result.onversionchange = () => { req.result.close(); opening = undefined; };
+        req.result.onclose = () => { opening = undefined; };
         resolve(req.result);
       };
       req.onerror = () => { opening = undefined; reject(req.error); };
@@ -32,24 +33,32 @@ const Store = (() => {
     req.onerror = () => reject(req.error);
   });
 
+  /* iPhone can drop the database connection while the app is in the background.
+     When that happens, connect again and repeat the job once. */
+  async function connected(job) {
+    try { return await job(await open()); } catch (err) {
+      if (err?.name !== 'InvalidStateError' && err?.name !== 'UnknownError') throw err;
+      opening = undefined;
+      return job(await open());
+    }
+  }
+
+  const read = (store, ask) => connected((db) => result(ask(db.transaction(store).objectStore(store))));
+
   /* Runs `work` in one transaction: either all of it is saved or none of it. */
-  async function write(work) {
-    const db = await open();
-    return new Promise((resolve, reject) => {
+  function write(work) {
+    return connected((db) => new Promise((resolve, reject) => {
       const tx = db.transaction(['seeds', 'photos', 'garden', 'journal'], 'readwrite');
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(tx.error || new Error('Not saved'));
       work(tx.objectStore('seeds'), tx.objectStore('photos'), tx.objectStore('garden'), tx.objectStore('journal'));
-    });
+    }));
   }
 
-  async function allSeeds() {
-    return result((await open()).transaction('seeds').objectStore('seeds').getAll());
-  }
+  const allSeeds = () => read('seeds', (s) => s.getAll());
 
   async function photosFor(seedId) {
-    const photos = await result((await open()).transaction('photos')
-      .objectStore('photos').index('seedId').getAll(seedId));
+    const photos = await read('photos', (p) => p.index('seedId').getAll(seedId));
     return photos.sort((a, b) => a.order - b.order);
   }
 
@@ -69,13 +78,13 @@ const Store = (() => {
 
   /* ---------- Garden map and journal ---------- */
   async function getGarden() {
-    return (await result((await open()).transaction('garden').objectStore('garden').get('garden'))) || null;
+    return (await read('garden', (g) => g.get('garden'))) || null;
   }
   const saveGarden = (garden) => write((s, p, g) => (garden ? g.put(garden) : g.delete('garden')));
 
   /* An entry is { id, seedId, date, rating, harvest, notes, photos: [Blob] }, newest first. */
   async function journalFor(seedId) {
-    const entries = await result((await open()).transaction('journal').objectStore('journal').index('seedId').getAll(seedId));
+    const entries = await read('journal', (j) => j.index('seedId').getAll(seedId));
     return entries.sort((a, b) => b.date.localeCompare(a.date));
   }
   const saveEntry = (entry) => write((s, p, g, j) => j.put(entry));
