@@ -142,6 +142,7 @@ const Store = (() => {
       id: s.id, name: s.name, type: text(s.type) || 'Other', brand: text(s.brand),
       barcode: cleanCode(text(s.barcode)), qty: number(s.qty) ?? 0, unit: text(s.unit) || 'packets',
       lowAt: number(s.lowAt), year: number(s.year), place: text(s.place), days: number(s.days),
+      germ: number(s.germ) !== null && s.germ <= 100 ? s.germ : null,
       months: Array.isArray(s.months) ? s.months.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12) : [],
       notes: text(s.notes), thumb: isPicture(s.thumb) ? s.thumb : '', updatedAt: text(s.updatedAt),
     }));
@@ -163,7 +164,7 @@ const Store = (() => {
 
   function csv(seeds) {
     const columns = [['Name', 'name'], ['Type', 'type'], ['Brand', 'brand'], ['Barcode', 'barcode'], ['Quantity', 'qty'],
-      ['Unit', 'unit'], ['Low at', 'lowAt'], ['Packed for year', 'year'], ['Stored in', 'place'], ['Days to harvest', 'days'],
+      ['Unit', 'unit'], ['Low at', 'lowAt'], ['Packed for year', 'year'], ['Stored in', 'place'], ['Days to harvest', 'days'], ['Germination %', 'germ'],
       ['Sow months', 'months'], ['Notes', 'notes']];
     const cell = (v) => {
       let t = Array.isArray(v) ? v.join(' ') : String(v ?? '');

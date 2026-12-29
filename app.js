@@ -258,7 +258,7 @@ async function showSeed(id, scanned = false) {
     h('dl', {}, ...[
       fact('Type', s.type), fact('Brand', s.brand), fact('Packed for', s.year && String(s.year)), fact('Seed life', life),
       fact('Stored in', s.place), fact('Sow in', s.months.map((m) => MONTHS[m - 1]).join(', ')),
-      fact('Harvest', s.days && `About ${s.days} days`), fact('Barcode', s.barcode), fact('Notes', s.notes)].flat()),
+      fact('Germination', Number.isFinite(s.germ) && `${s.germ}%`), fact('Harvest', s.days && `About ${s.days} days`), fact('Barcode', s.barcode), fact('Notes', s.notes)].flat()),
     h('button', { type: 'button', className: 'wide', onclick: () => showForm(s) }, 'Edit seed'),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: () => showForm(null, s.barcode) }, 'Add a different seed'),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: showScan }, 'Scan another'),
@@ -276,7 +276,7 @@ async function showSeed(id, scanned = false) {
 /* ---------- Add / edit ---------- */
 async function showForm(seed, barcode = '') {
   const isNew = !seed;
-  const s = seed ?? { name: '', type: 'Other', brand: '', barcode, qty: 1, unit: 'packets', lowAt: 1, year: null, place: '', days: null, months: [], notes: '' };
+  const s = seed ?? { name: '', type: 'Other', brand: '', barcode, qty: 1, unit: 'packets', lowAt: 1, year: null, place: '', days: null, germ: null, months: [], notes: '' };
   let photos = [];
   if (!isNew) {
     try { photos = await Store.photosFor(s.id); } catch (err) { fail('That seed could not be opened. Try again.')(err); return; }
@@ -304,6 +304,7 @@ async function showForm(seed, barcode = '') {
   const year = input(s.year, { type: 'number', min: '1950', max: '2100', step: '1', inputmode: 'numeric' });
   const place = input(s.place, { placeholder: 'Tin 2, pantry shelf' });
   const days = input(s.days, { type: 'number', min: '1', max: '999', step: '1', inputmode: 'numeric' });
+  const germ = input(s.germ, { type: 'number', min: '0', max: '100', step: '1', inputmode: 'numeric' });
   const code = input(s.barcode);
   const notes = h('textarea', { rows: 3, value: s.notes });
   const months = new Set(s.months);
@@ -338,7 +339,7 @@ async function showForm(seed, barcode = '') {
       const next = {
         id: s.id ?? crypto.randomUUID(), name: name.value.trim(), type: type.value, brand: brand.value.trim(),
         barcode: Store.cleanCode(code.value), qty: num(qty) ?? 0, unit: unit.value, lowAt: num(lowAt), year: num(year),
-        place: place.value.trim(), days: num(days), months: [...months].sort((a, b) => a - b), notes: notes.value.trim(),
+        place: place.value.trim(), days: num(days), germ: num(germ), months: [...months].sort((a, b) => a - b), notes: notes.value.trim(),
         thumb: photos.length ? await Store.thumbnail(photos[0].blob) : '', updatedAt: new Date().toISOString(),
       };
       await Store.save(next, photos, removed);
@@ -369,6 +370,7 @@ async function showForm(seed, barcode = '') {
       },
     }, m)))),
     field('Days to harvest', days),
+    field('Germination rate (%)', germ, 'Use the number on the packet, or test 10 seeds in a damp paper towel: 8 sprouts is 80%.'),
     field('Barcode', code, 'Leave this blank for seed you saved yourself.'),
     field('Notes', notes),
     save);

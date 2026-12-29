@@ -5,6 +5,7 @@ A free seed inventory app for iPhone. It runs from the Home Screen, with no App 
 - **Scan** a packet's barcode. A new code opens a form to fill in once; after that, scanning it opens the seed.
 - **Photos** of the packet or the seeds, taken in the app or chosen from the phone.
 - **Counts** with + and −, plus flags for Low, Out and Old seed.
+- **Germination rate** for each seed, from the packet or your own test.
 - **Search and filters**, including what to sow this month.
 - **Works with no signal** after it has been opened once.
 
