@@ -22,7 +22,7 @@ Then open http://localhost:8141.
 
 ## Put it on an iPhone
 
-1. Put this folder on any free web host that uses **https** (iPhone blocks the live camera without it).
+1. The app is live at https://codeandcoffee932.github.io/seed-catalog/ (GitHub Pages, free).
 2. Open that address in Safari, tap **Share**, then **Add to Home Screen**.
 3. Open it from the new icon *before* adding seeds. Safari and the Home Screen app don't share saved seeds.
 
