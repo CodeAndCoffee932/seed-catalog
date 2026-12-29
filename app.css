@@ -95,6 +95,9 @@ fieldset { border: 0; padding: 0; margin: 14px 0 0; min-width: 0; }
 .photos img { display: block; height: 220px; max-width: 82vw; object-fit: cover; border-radius: 8px; }
 .photos figure { margin: 0; flex: none; display: grid; gap: 6px; }
 .photos figure img { height: 130px; }
+.examples { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+.examples figure { margin: 0; min-width: 0; }
+.examples img { display: block; width: 100%; height: 150px; object-fit: cover; border-radius: 8px; margin-bottom: 6px; }
 .stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 10px; padding: 10px; background: var(--cream); border-radius: 12px; }
 .step { width: 58px; height: 58px; font-size: 1.9rem; line-height: 1; padding: 0; }
 .count { font: 700 1.6rem var(--head); text-align: center; }
@@ -114,7 +117,7 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 
 .wrap { flex-wrap: wrap; }
 .wrap .chip { flex: 0 1 auto; max-width: 100%; }
-figcaption { max-width: 240px; font-size: .88rem; color: var(--muted); }
+figcaption { overflow-wrap: anywhere; font-size: .88rem; color: var(--muted); }
 figcaption a { color: inherit; display: inline-block; padding: 4px 0; }
 .entry { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .entry-top { display: flex; align-items: center; gap: 10px; }

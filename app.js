@@ -421,9 +421,10 @@ function exampleFor(s) {
   if (!pictures) return [];
   return [
     h('h3', {}, `Example: ${s.type.toLowerCase()}`),
-    h('div', { className: 'photos' }, pictures.map((p) => h('figure', {},
+    h('div', { className: 'examples' }, pictures.map((p) => h('figure', {},
       h('img', { src: `examples/${p.file}`, alt: p.label, loading: 'lazy' }),
-      h('figcaption', {}, p.label, h('br'), h('a', { href: p.page, target: '_blank', rel: 'noopener' }, `${p.artist}, ${p.license}`))))),
+      h('figcaption', {}, p.label, h('br'), 'Photo: ', h('a', { href: p.page, target: '_blank', rel: 'noopener' }, p.artist), ', ',
+        p.licenseUrl ? h('a', { href: p.licenseUrl, target: '_blank', rel: 'noopener' }, p.license) : p.license, ' (resized)')))),
     h('p', { className: 'hint' }, 'These show the general type, not your exact variety, so color and shape may differ.'),
   ];
 }

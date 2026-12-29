@@ -8,6 +8,7 @@ A free seed inventory app for iPhone. It runs from the Home Screen, with no App 
 - **Germination rate** for each seed, from the packet or your own test.
 - **Garden map**: label the beds on a picture from above, and get a suggested plan for each bed, with crop rotation.
 - **Calendar** for starting seeds, planting out and second sowings, counted from your average frosts.
+- **Example photos** of the grown plant and harvest for each vegetable.
 - **Journal** for each seed: notes, photos, harvest and how it went.
 - **Companion plants** for each vegetable, marked as research-backed, practical or tradition.
 - **Search and filters**, including what to sow this month.
@@ -42,6 +43,9 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 
 Barcode reading uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9 (MIT License), built from
 [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) (Apache License 2.0). Both files are unmodified. Keep the license files in `vendor/zxing` with them.
+
+Example plant photos are from Wikimedia Commons, made smaller. Each keeps its own license, listed with its
+photographer in `examples.js` and under the photo in the app.
 
 ## Garden sources
 

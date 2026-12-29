@@ -4,7 +4,9 @@ No part of this project may be copied, changed, shared, published or sold
 without written permission from the copyright owner.
 
 Software made by other people keeps its own license. The barcode reader in
-vendor/zxing is covered by the license files in that folder.
+vendor/zxing is covered by the license files in that folder. The photos in
+examples belong to their photographers and keep the licenses listed for them in
+examples.js.
 
 This work is provided "as is", without warranty of any kind, express or
 implied. To the fullest extent the law allows, the copyright owner is not
