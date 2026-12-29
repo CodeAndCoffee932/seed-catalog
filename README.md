@@ -36,5 +36,4 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 ## Credits
 
 Barcode reading uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9 (MIT License), built from
-[ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) (Apache License 2.0) and [Zint](https://github.com/zint/zint)
-(BSD 3-Clause). Both files are unmodified. Keep the license files in `vendor/zxing` with them.
+[ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) (Apache License 2.0). Both files are unmodified. Keep the license files in `vendor/zxing` with them.
