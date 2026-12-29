@@ -1,0 +1,36 @@
+/* Lets the app open with no signal. Files are served from the phone at once,
+   then refreshed in the background, so an update appears on the next opening.
+   Seeds and photos are NOT kept here; they are in the phone's database. */
+const CACHE = 'seed-catalog-v1';
+const FILES = [
+  './', 'index.html', 'app.css', 'store.js', 'scanner.js', 'app.js',
+  'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-512.png',
+  'vendor/zxing/zxing-reader.js', 'vendor/zxing/zxing_reader.wasm',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    // Only this app's old caches: other sites on the same address may have their own.
+    for (const key of await caches.keys()) {
+      if (key.startsWith('seed-catalog-') && key !== CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
+  const fresh = fetch(e.request.url, { cache: 'no-cache' }).then(async (res) => {
+    if (res.ok) await (await caches.open(CACHE)).put(e.request.url, res.clone());
+    return res;
+  });
+  e.waitUntil(fresh.catch(() => {}));
+  e.respondWith(caches.open(CACHE)
+    .then((c) => c.match(e.request.url, { ignoreSearch: true }))
+    .then((hit) => hit || fresh));
+});

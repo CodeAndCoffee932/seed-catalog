@@ -1,0 +1,34 @@
+# Seed Catalog
+
+A free seed inventory app for iPhone. It runs from the Home Screen, with no App Store, account or subscription.
+
+- **Scan** a packet's barcode. A new code opens a form to fill in once; after that, scanning it opens the seed.
+- **Photos** of the packet or the seeds, taken in the app or chosen from the phone.
+- **Counts** with + and −, plus flags for Low, Out and Old seed.
+- **Search and filters**, including what to sow this month.
+- **Works with no signal** after it has been opened once.
+
+## Good to know
+
+- A barcode holds only a number, so the app can't look up the variety name by itself.
+- Seeds and photos are saved only on that phone. Use **Backup** often, and keep the file somewhere else.
+- The "Old" flag uses typical seed life by type. Change the numbers in `SEED_LIFE` at the top of `app.js`.
+
+## Try it on this Mac
+
+    python3 -m http.server 8141 --bind 127.0.0.1 --directory seed-catalog
+
+Then open http://localhost:8141.
+
+## Put it on an iPhone
+
+1. Put this folder on any free web host that uses **https** (iPhone blocks the live camera without it).
+2. Open that address in Safari, tap **Share**, then **Add to Home Screen**.
+3. Open it from the new icon *before* adding seeds. Safari and the Home Screen app don't share saved seeds.
+
+Keep the same web address later on: the saved seeds belong to that address. Make a backup before moving it.
+
+## Files
+
+`app.js` screens · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
+`vendor/zxing` the zxing-wasm 3.1.9 barcode reader (MIT License)
