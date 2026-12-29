@@ -1,4 +1,4 @@
-/* The screens: seed list, scan, seed details, add/edit form and backup. */
+/* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 
 /* Typical years that properly stored seed stays good. These are general
    guides, not guarantees; change a number here to change the "Old" flag. */
@@ -51,7 +51,14 @@ function fail(message) {
 const lastGoodYear = (s) => (s.year ? s.year + (SEED_LIFE[s.type] ?? SEED_LIFE.Other) : null);
 const isOld = (s) => s.year !== null && new Date().getFullYear() > lastGoodYear(s);
 const isLow = (s) => s.lowAt !== null && s.qty <= s.lowAt;
-const sowNow = (s) => s.months.includes(new Date().getMonth() + 1);
+/* Months you chose win; otherwise the schedule for that type decides. */
+function sowNow(s) {
+  const now = new Date();
+  if (s.months.length) return s.months.includes(now.getMonth() + 1);
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return Guide.jobs(s.type).some((j) => j.sow && j.from < next && j.to >= first);
+}
 const amount = (s) => `${s.qty} ${s.qty === 1 && s.unit.endsWith('s') ? s.unit.slice(0, -1) : s.unit}`;
 const TESTS = { all: () => true, sow: sowNow, low: isLow, old: isOld };
 
@@ -97,7 +104,7 @@ function draw() {
   if (!shown.length) {
     $('list').append(h('li', { className: 'empty' }, seeds.length
       ? 'No seeds match. Clear the search or choose All.'
-      : 'No seeds yet. Tap Scan and point the camera at a packet, or tap Add by hand for saved seed.'));
+      : 'No seeds yet. Tap Scan and point the camera at a packet, or tap Add for saved seed.'));
   }
   drawNotice();
 }
@@ -260,6 +267,7 @@ async function showSeed(id, scanned = false) {
       fact('Stored in', s.place), fact('Sow in', s.months.map((m) => MONTHS[m - 1]).join(', ')),
       fact('Germination', Number.isFinite(s.germ) && `${s.germ}%`), fact('Harvest', s.days && `About ${s.days} days`), fact('Barcode', s.barcode), fact('Notes', s.notes)].flat()),
     h('button', { type: 'button', className: 'wide', onclick: () => showForm(s) }, 'Edit seed'),
+    ...scheduleFor(s), ...companionsFor(s),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: () => showForm(null, s.barcode) }, 'Add a different seed'),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: showScan }, 'Scan another'),
     h('button', { type: 'button', className: 'plain red wide', onclick: async () => {
@@ -271,6 +279,79 @@ async function showSeed(id, scanned = false) {
       } catch (err) { fail('The seed was not deleted. Try again.')(err); }
     } }, 'Delete seed'),
   ], { cleanup: () => urls.forEach((u) => URL.revokeObjectURL(u)) });
+}
+
+/* ---------- Planting plan and companions ---------- */
+const shortDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const dates = (j) => `${shortDay(j.from)} to ${shortDay(j.to)}`;
+
+function scheduleFor(s) {
+  const jobs = Guide.jobs(s.type);
+  return [
+    h('h3', {}, `Planting schedule, spring ${Guide.season()}`),
+    jobs.length
+      ? h('dl', {}, jobs.flatMap((j) => [h('dt', {}, j.job), h('dd', {}, dates(j))]))
+      : h('p', { className: 'hint' }, `Timing varies for this type (${s.type}). Follow the packet.`),
+  ];
+}
+
+function companionsFor(s) {
+  const { good, apart } = Guide.companions(s, seeds);
+  const group = (title, rows) => (rows.length ? [
+    h('h3', {}, title),
+    h('ul', { className: 'pairs' }, rows.map((r) => h('li', {},
+      h('strong', {}, r.partner), h('span', { className: 'proof' }, r.evidence),
+      h('span', { className: 'why' }, r.why),
+      r.have.length > 0 && h('span', { className: 'have' }, `You have: ${r.have.join(', ')}`)))),
+  ] : []);
+  if (!good.length && !apart.length) {
+    return [h('h3', {}, 'Companion planting'), h('p', { className: 'hint' }, 'No suggestions for this one yet. Choosing a vegetable type under Edit seed adds them.')];
+  }
+  return [
+    ...group('Plant with', good), ...group('Keep apart', apart),
+    h('p', { className: 'hint' }, 'Studies: backed by research. Practical: a plain growing reason. Tradition: common garden advice that has had little testing.'),
+  ];
+}
+
+function showPlan() {
+  const year = Guide.season();
+  const area = h('div', {});
+  const frost = h('input', { type: 'date', required: true, min: `${year}-01-01`, max: `${year}-07-31`, value: `${year}-${Guide.frost()}` });
+  frost.addEventListener('change', () => {
+    if (!frost.value || !frost.validity.valid) { toast('Choose a date from January to July.'); return; }
+    Guide.setFrost(frost.value.slice(5));
+    drawPlan(); draw();
+  });
+
+  function drawPlan() {
+    const today = new Date(new Date().setHours(0, 0, 0, 0));
+    const stocked = seeds.filter((s) => s.qty > 0);
+    const jobs = stocked.flatMap((s) => Guide.jobs(s.type).map((j) => ({ ...j, seed: s })))
+      .sort((a, b) => a.from - b.from || a.seed.name.localeCompare(b.seed.name));
+    const months = Map.groupBy ? Map.groupBy(jobs, (j) => j.from.getMonth()) : jobs.reduce((m, j) => m.set(j.from.getMonth(), [...(m.get(j.from.getMonth()) || []), j]), new Map());
+    const untimed = stocked.filter((s) => !Guide.jobs(s.type).length);
+    area.replaceChildren(
+      ...[...months.values()].flatMap((list) => [
+        h('h3', {}, list[0].from.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })),
+        h('ul', { className: 'pairs' }, list.map((j) => {
+          const past = j.to < today;
+          return h('li', { className: past ? 'past' : '' },
+            h('button', { type: 'button', className: 'plain link', onclick: () => showSeed(j.seed.id) }, j.seed.name),
+            !past && j.from <= today && h('span', { className: 'flag low' }, 'Now'),
+            h('span', { className: 'why' }, `${j.job}: ${dates(j)}${past ? ' (past)' : ''}`));
+        })),
+      ]),
+      ...(untimed.length ? [h('h3', {}, 'Follow the packet'), h('p', {}, untimed.map((s) => s.name).join(', '))] : []),
+      ...(stocked.length ? [] : [h('p', { className: 'empty' }, 'Add seeds and their planting dates will show up here.')]));
+  }
+  drawPlan();
+
+  openSheet(`Spring ${year} plan`, [
+    h('p', {}, `Set for Zone ${Guide.ZONE}, south-central Pennsylvania. Dates are counted from your average last frost.`),
+    h('label', { className: 'field' }, h('span', {}, 'Average last frost'), frost,
+      h('small', {}, 'Frost can still come after this date. Pick a later one if your garden sits in a cold spot, and check the forecast before planting out.')),
+    area,
+  ]);
 }
 
 /* ---------- Add / edit ---------- */
@@ -447,6 +528,7 @@ $('search').addEventListener('input', draw);
 $('btn-add').addEventListener('click', () => showForm(null));
 $('btn-scan').addEventListener('click', showScan);
 $('btn-more').addEventListener('click', showBackup);
+$('btn-plan').addEventListener('click', showPlan);
 
 Store.allSeeds().then((all) => { seeds = all; draw(); })
   .catch((err) => { draw(); fail('Your seeds could not be opened. Close the app and open it again.')(err); });
