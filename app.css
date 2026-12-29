@@ -32,6 +32,8 @@ button:disabled { opacity: .45; cursor: default; }
 :focus-visible, .button:focus-within { outline: 3px solid var(--oak); outline-offset: 2px; }
 input, select, textarea { width: 100%; padding: 9px 12px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); }
 textarea { resize: vertical; }
+.reading > :first-child { margin-top: 14px; }
+.from-photo { border-color: var(--willow); background: #f1f6ec; }
 .hidden-file { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; overflow: hidden; contain: strict; }
 
 /* List screen */

@@ -178,7 +178,7 @@ const field = (label, control, hint) => h('label', { className: 'field' }, h('sp
 const textBox = (value, props = {}) => h('input', { type: 'text', autocomplete: 'off', ...props, value: String(value ?? '') });
 
 /* Photos inside a form: take, choose, preview and remove. */
-function photoPicker(start, save, onChange) {
+function photoPicker(start, save, onChange, onPhoto = () => {}) {
   let photos = start.map((p) => ({ ...p, url: URL.createObjectURL(p.blob) }));
   const removed = [];
   let adding = 0;
@@ -195,6 +195,7 @@ function photoPicker(start, save, onChange) {
         const blob = await Store.shrink(file);
         photos.push({ id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob) });
         drawPhotos();
+        onPhoto(file);
       } catch (err) { fail('That photo could not be read. Try another.')(err); }
     }
     adding -= 1; save.disabled = adding > 0;
@@ -204,6 +205,7 @@ function photoPicker(start, save, onChange) {
     parts: [strip, h('div', { className: 'row' },
       fileButton('Take photo', { accept: 'image/*', capture: 'environment' }, addPhotos),
       fileButton('Choose photos', { accept: 'image/*', multiple: true }, addPhotos))],
+    add: addPhotos,
     get photos() { return photos; },
     removed,
     cleanup: () => photos.forEach((p) => URL.revokeObjectURL(p.url)),
@@ -220,13 +222,12 @@ function showScan() {
   openSheet('Scan a packet', [
     h('div', { className: 'camera' }, video, h('div', { className: 'frame', 'aria-hidden': 'true' })),
     status,
-    fileButton('Use a photo of the barcode', { accept: 'image/*' }, async ([file]) => {
+    fileButton('Use a photo of the packet', { accept: 'image/*' }, async ([file]) => {
       status.textContent = 'Reading the photo…';
       try {
         const code = await Scanner.readPhoto(file);
         if (!sheet.open || !status.isConnected) return; // the scan screen was closed while reading
-        if (code) handleCode(code);
-        else status.textContent = 'No barcode found. Try a closer, sharper photo, or type the number.';
+        handleCode(code, file);
       } catch (err) { console.error(err); status.textContent = 'That photo could not be read. Try another, or type the number.'; }
     }),
     h('form', { className: 'row typed', onsubmit: (e) => {
@@ -240,15 +241,15 @@ function showScan() {
     video.parentElement.hidden = true;
     status.textContent = err.name === 'NotAllowedError'
       ? 'The camera is turned off for this app. Allow it when asked, or in iPhone Settings, or use a photo or the number below.'
-      : 'The camera is not available here. Use a photo of the barcode, or type the number.';
+      : 'The camera is not available here. Use a photo of the packet, or type the number.';
   });
 }
 
-function handleCode(code) {
-  const matches = seeds.filter((s) => s.barcode === code);
+function handleCode(code, photo = null) {
+  const matches = code ? seeds.filter((s) => s.barcode === code) : [];
   if (!matches.length) {
-    showForm(null, code);
-    toast('New barcode. Fill it in once and the app will know it next time.');
+    showForm(null, code, photo);
+    if (!photo) toast('New barcode. Take a photo of the packet to fill in the rest.');
   } else if (matches.length === 1) {
     showSeed(matches[0].id, true);
   } else {
@@ -486,7 +487,7 @@ function showEntry(s, old = null) {
 }
 
 /* ---------- Add / edit ---------- */
-async function showForm(seed, barcode = '') {
+async function showForm(seed, barcode = '', photo = null) {
   const isNew = !seed;
   const s = seed ?? { name: '', type: 'Other', brand: '', barcode, qty: 1, unit: 'packets', lowAt: 1, year: null, place: '', days: null, germ: null, months: [], notes: '' };
   let photos = [];
@@ -518,7 +519,58 @@ async function showForm(seed, barcode = '') {
   const months = new Set(s.months);
   const save = h('button', { className: 'wide' }, isNew ? 'Save seed' : 'Save changes');
 
-  const picker = photoPicker(photos.map((p) => ({ id: p.id, blob: p.blob })), save, () => { dirty = true; });
+  /* Fills in what a packet photo says, but never over something you typed or chose. */
+  const news = h('div', { className: 'reading', role: 'status' });
+  const typed = new Set();
+  const filled = new Map();
+  const boxes = { name, type, brand, days, germ, year, code };
+  const LABELS = { name: 'Variety name', type: 'Type', brand: 'Brand', days: 'Days to harvest', germ: 'Germination rate', year: 'Packed for year', code: 'Barcode' };
+  Object.entries(boxes).forEach(([key, el]) => el.addEventListener('input', () => { typed.add(key); filled.delete(key); el.classList.remove('from-photo'); }));
+  const empty = (key) => (key === 'type' ? type.value === 'Other' : boxes[key].value === '');
+  const put = (key, value) => {
+    if (value === null || value === undefined || value === '' || typed.has(key) || !empty(key)) return;
+    boxes[key].value = String(value);
+    boxes[key].classList.add('from-photo');
+    filled.set(key, LABELS[key]);
+    dirty = true;
+  };
+  const names = new Set();
+  let reading = 0;
+  async function readPacket(file) {
+    reading += 1;
+    news.replaceChildren(h('p', { className: 'hint' }, 'Reading the packet… The first time takes longer.'));
+    let problem = '';
+    try {
+      const found = await Scanner.readPhoto(file).catch(() => '');
+      if (!news.isConnected || !sheet.open) return;
+      put('code', found);
+      // The first digits of a barcode belong to the company, so your own seeds can name the brand.
+      const same = /^\d{12}$/.test(code.value) && seeds.find((x) => x.brand && x.barcode.length === 12 && x.barcode.slice(0, 6) === code.value.slice(0, 6));
+      const got = Packet.understand(await Words.read(await Store.toCanvas(file, 1800)));
+      if (!news.isConnected || !sheet.open) return;
+      for (const key of ['name', 'type', 'brand', 'days', 'germ', 'year']) put(key, got[key]);
+      if (same) put('brand', same.brand);
+      [got.name, ...got.others].filter(Boolean).forEach((n) => names.add(n));
+    } catch (err) {
+      console.error(err);
+      problem = navigator.onLine ? 'The packet could not be read. Fill in the fields yourself, or try another photo.' : 'The packet reader needs the internet the first time you use it. You can still fill in the fields yourself.';
+    } finally { reading -= 1; }
+    if (reading || !news.isConnected) return;
+    const twin = isNew && code.value && seeds.find((x) => x.barcode === code.value);
+    const picks = typed.has('name') ? [] : [...names].filter((n) => n !== name.value).slice(0, 5);
+    news.replaceChildren(...[
+      problem ? h('p', { className: 'notice' }, problem)
+        : filled.size ? h('p', { className: 'notice' }, `Filled in from the photo: ${[...filled.values()].join(', ')}. Check them before you save.`)
+          : h('p', { className: 'hint' }, 'Nothing new could be read from that photo. Try the other side of the packet, flat and in good light.'),
+      twin && h('p', { className: 'hint' }, `You already have ${twin.name} with this barcode.`),
+      picks.length > 0 && h('p', { className: 'hint' }, 'Wrong name? Tap the right one, or type it.'),
+      picks.length > 0 && h('div', { className: 'chips wrap' }, picks.map((n) => h('button', { type: 'button', className: 'chip', onclick: (e) => {
+        name.value = n; typed.add('name'); dirty = true; name.classList.remove('from-photo'); filled.delete('name'); e.currentTarget.parentElement.replaceChildren();
+        toast(`Name changed to ${n}.`);
+      } }, n)))].filter(Boolean));
+  }
+
+  const picker = photoPicker(photos.map((p) => ({ id: p.id, blob: p.blob })), save, () => { dirty = true; }, readPacket);
 
   const form = h('form', { oninput: () => { dirty = true; }, onsubmit: async (e) => {
     e.preventDefault();
@@ -542,7 +594,8 @@ async function showForm(seed, barcode = '') {
       fail('The seed was not saved. Try again.')(err);
     }
   } },
-    ...picker.parts,
+    isNew && h('p', { className: 'hint' }, 'Take a photo of the packet, front and back, and the app fills in what it can read.'),
+    ...picker.parts, news,
     field('Variety name', name),
     field('Type', type),
     h('div', { className: 'row' }, field('How many', qty), field('Counted in', unit)),
@@ -568,6 +621,7 @@ async function showForm(seed, barcode = '') {
     leave: async () => !dirty || ask('Discard your changes?', 'What you entered here has not been saved.', 'Discard', 'Keep editing'),
     cleanup: picker.cleanup,
   });
+  if (photo) picker.add([photo]);
 }
 
 /* ---------- Backup ---------- */
