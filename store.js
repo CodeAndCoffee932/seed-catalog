@@ -6,12 +6,22 @@ const Store = (() => {
 
   function open() {
     opening ??= new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        req.result.createObjectStore('seeds', { keyPath: 'id' });
-        req.result.createObjectStore('photos', { keyPath: 'id' }).createIndex('seedId', 'seedId');
+      const req = indexedDB.open(DB_NAME, 2);
+      req.onupgradeneeded = (e) => {
+        if (e.oldVersion < 1) {
+          req.result.createObjectStore('seeds', { keyPath: 'id' });
+          req.result.createObjectStore('photos', { keyPath: 'id' }).createIndex('seedId', 'seedId');
+        }
+        if (e.oldVersion < 2) {
+          req.result.createObjectStore('garden', { keyPath: 'id' });
+          req.result.createObjectStore('journal', { keyPath: 'id' }).createIndex('seedId', 'seedId');
+        }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        // Lets a newer copy of the app, open in another window, upgrade the database.
+        req.result.onversionchange = () => { req.result.close(); opening = undefined; };
+        resolve(req.result);
+      };
       req.onerror = () => { opening = undefined; reject(req.error); };
     });
     return opening;
@@ -26,10 +36,10 @@ const Store = (() => {
   async function write(work) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['seeds', 'photos'], 'readwrite');
+      const tx = db.transaction(['seeds', 'photos', 'garden', 'journal'], 'readwrite');
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(tx.error || new Error('Not saved'));
-      work(tx.objectStore('seeds'), tx.objectStore('photos'));
+      work(tx.objectStore('seeds'), tx.objectStore('photos'), tx.objectStore('garden'), tx.objectStore('journal'));
     });
   }
 
@@ -53,8 +63,23 @@ const Store = (() => {
 
   async function remove(seedId) {
     const photos = await photosFor(seedId);
-    return write((s, p) => { s.delete(seedId); photos.forEach((x) => p.delete(x.id)); });
+    const entries = await journalFor(seedId);
+    return write((s, p, g, j) => { s.delete(seedId); photos.forEach((x) => p.delete(x.id)); entries.forEach((x) => j.delete(x.id)); });
   }
+
+  /* ---------- Garden map and journal ---------- */
+  async function getGarden() {
+    return (await result((await open()).transaction('garden').objectStore('garden').get('garden'))) || null;
+  }
+  const saveGarden = (garden) => write((s, p, g) => (garden ? g.put(garden) : g.delete('garden')));
+
+  /* An entry is { id, seedId, date, rating, harvest, notes, photos: [Blob] }, newest first. */
+  async function journalFor(seedId) {
+    const entries = await result((await open()).transaction('journal').objectStore('journal').index('seedId').getAll(seedId));
+    return entries.sort((a, b) => b.date.localeCompare(a.date));
+  }
+  const saveEntry = (entry) => write((s, p, g, j) => j.put(entry));
+  const removeEntry = (id) => write((s, p, g, j) => j.delete(id));
 
   /* ---------- Barcodes ----------
      A 12-digit UPC is the same product as its 13-digit form with a 0 in front,
@@ -85,8 +110,8 @@ const Store = (() => {
   }
 
   /* Phone photos are several MB each; 1400px is plenty to read a packet. */
-  async function shrink(file) {
-    const canvas = await toCanvas(file, 1400);
+  async function shrink(file, maxSide = 1400) {
+    const canvas = await toCanvas(file, maxSide);
     const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.82));
     if (!blob) throw new Error('Could not read that photo');
     return blob;
@@ -117,18 +142,41 @@ const Store = (() => {
   async function backup() {
     const seeds = await allSeeds();
     const photos = [];
+    const journal = [];
     for (const seed of seeds) {
+      for (const e of await journalFor(seed.id)) journal.push({ ...e, photos: await Promise.all(e.photos.map(toDataUrl)) });
       for (const p of await photosFor(seed.id)) {
         photos.push({ id: p.id, seedId: p.seedId, order: p.order, data: await toDataUrl(p.blob) });
       }
     }
-    return new Blob([JSON.stringify({ app: 'seed-catalog', version: 1, savedAt: new Date().toISOString(), seeds, photos })],
+    const saved = await getGarden();
+    const garden = saved && { ...saved, photo: await toDataUrl(saved.photo) };
+    const settings = { frost: Guide.frost(), fallFrost: Guide.fallFrost() };
+    return new Blob([JSON.stringify({ app: 'seed-catalog', version: 1, savedAt: new Date().toISOString(), seeds, photos, journal, garden, settings })],
       { type: 'application/json' });
   }
 
   const isPicture = (s) => typeof s === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(s);
   const text = (v) => (typeof v === 'string' ? v : '');
   const number = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+  function readGarden(g) {
+    if (!g || !isPicture(g.photo) || !Array.isArray(g.beds)) return null;
+    const beds = g.beds.filter((b) => b && text(b.id) && Array.isArray(b.points) && b.points.length > 2
+      && b.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))
+      .map((b) => ({ id: b.id, points: b.points, name: text(b.name) || 'Bed', kind: b.kind === 'other' ? 'other' : 'bed',
+        length: number(b.length) || 1, width: number(b.width) || 1, sun: ['full', 'part', 'shade'].includes(b.sun) ? b.sun : 'full',
+        past: b.past && number(b.past.year) && text(b.past.family) ? { year: b.past.year, family: b.past.family } : null }));
+    const plans = {};
+    for (const [year, plan] of Object.entries(g.plans && typeof g.plans === 'object' ? g.plans : {})) {
+      if (!/^\d{4}$/.test(year) || !plan) continue;
+      plans[year] = Object.fromEntries(beds.filter((b) => Array.isArray(plan[b.id])).map((b) => [b.id, plan[b.id]
+        .filter((e) => e && text(e.seedId) && text(e.name) && Object.hasOwn(Planner.CROPS, e.type))
+        .map((e) => ({ seedId: e.seedId, name: e.name, type: e.type, round: e.round === 2 ? 2 : 1, part: number(e.part) ?? 1, plants: number(e.plants) ?? 1,
+          ...(e.round === 2 ? { after: text(e.after), from: text(e.from), to: text(e.to) } : {}) }))]));
+    }
+    return { id: 'garden', photo: fromDataUrl(g.photo), beds, plans, left: null };
+  }
 
   /* Checks the whole file before anything is saved. */
   function readBackup(json) {
@@ -149,14 +197,21 @@ const Store = (() => {
     const ids = new Set(seeds.map((s) => s.id));
     const photos = data.photos.filter((p) => p && text(p.id) && ids.has(p.seedId) && isPicture(p.data))
       .map((p) => ({ id: p.id, seedId: p.seedId, order: number(p.order) ?? 0, blob: fromDataUrl(p.data) }));
-    return { seeds, photos };
+    const journal = (Array.isArray(data.journal) ? data.journal : [])
+      .filter((e) => e && text(e.id) && ids.has(e.seedId) && /^\d{4}-\d\d-\d\d$/.test(e.date))
+      .map((e) => ({ id: e.id, seedId: e.seedId, date: e.date, rating: text(e.rating), harvest: text(e.harvest), notes: text(e.notes),
+        photos: (Array.isArray(e.photos) ? e.photos : []).filter(isPicture).map(fromDataUrl) }));
+    const monthDay = (v) => (/^\d\d-\d\d$/.test(v || '') ? v : null);
+    return { seeds, photos, journal, garden: readGarden(data.garden), frost: monthDay(data.settings?.frost), fallFrost: monthDay(data.settings?.fallFrost) };
   }
 
   /* Seeds in the backup replace the copies here; other seeds are left alone. */
-  async function restore({ seeds, photos }) {
+  async function restore({ seeds, photos, journal = [], garden = null }) {
     const old = (await Promise.all(seeds.map((s) => photosFor(s.id)))).flat();
-    return write((s, p) => {
+    return write((s, p, g, j) => {
       old.forEach((x) => p.delete(x.id));
+      journal.forEach((x) => j.put(x));
+      if (garden) g.put(garden);
       seeds.forEach((x) => s.put(x));
       photos.forEach((x) => p.put(x));
     });
@@ -175,5 +230,5 @@ const Store = (() => {
     return new Blob(['\ufeff' + rows.map((r) => r.join(',')).join('\r\n')], { type: 'text/csv' });
   }
 
-  return { allSeeds, photosFor, save, saveSeed, remove, cleanCode, toCanvas, shrink, thumbnail, backup, readBackup, restore, csv };
+  return { getGarden, saveGarden, journalFor, saveEntry, removeEntry, allSeeds, photosFor, save, saveSeed, remove, cleanCode, toCanvas, shrink, thumbnail, backup, readBackup, restore, csv };
 })();

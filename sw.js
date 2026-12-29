@@ -1,9 +1,9 @@
 /* Lets the app open with no signal. Files are served from the phone at once,
    then refreshed in the background, so an update appears on the next opening.
    Seeds and photos are NOT kept here; they are in the phone's database. */
-const CACHE = 'seed-catalog-v2';
+const CACHE = 'seed-catalog-v3';
 const FILES = [
-  './', 'index.html', 'app.css', 'store.js', 'guide.js', 'scanner.js', 'app.js',
+  './', 'index.html', 'app.css', 'store.js', 'guide.js', 'planner.js', 'examples.js', 'garden.js', 'scanner.js', 'app.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-512.png',
   'vendor/zxing/zxing-reader.js', 'vendor/zxing/zxing_reader.wasm',
 ];

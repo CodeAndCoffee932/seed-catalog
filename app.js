@@ -57,7 +57,7 @@ function sowNow(s) {
   if (s.months.length) return s.months.includes(now.getMonth() + 1);
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
   const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  return Guide.jobs(s.type).some((j) => j.sow && j.from < next && j.to >= first);
+  return [...Guide.jobs(s.type), ...Guide.second(s)].some((j) => j.sow && j.from < next && j.to >= first);
 }
 const amount = (s) => `${s.qty} ${s.qty === 1 && s.unit.endsWith('s') ? s.unit.slice(0, -1) : s.unit}`;
 const TESTS = { all: () => true, sow: sowNow, low: isLow, old: isOld };
@@ -174,6 +174,42 @@ const fileButton = (label, props, onFiles) => {
   return h('label', { className: 'button second' }, label, input);
 };
 
+const field = (label, control, hint) => h('label', { className: 'field' }, h('span', {}, label), control, hint && h('small', {}, hint));
+const textBox = (value, props = {}) => h('input', { type: 'text', autocomplete: 'off', ...props, value: String(value ?? '') });
+
+/* Photos inside a form: take, choose, preview and remove. */
+function photoPicker(start, save, onChange) {
+  let photos = start.map((p) => ({ ...p, url: URL.createObjectURL(p.blob) }));
+  const removed = [];
+  let adding = 0;
+  const strip = h('div', { className: 'photos' });
+  const drawPhotos = () => strip.replaceChildren(...photos.map((p, i) => h('figure', {},
+    h('img', { src: p.url, alt: `Photo ${i + 1}` }),
+    h('button', { type: 'button', className: 'second small', 'aria-label': `Remove photo ${i + 1}`, onclick: () => {
+      removed.push(p.id); URL.revokeObjectURL(p.url); photos = photos.filter((x) => x !== p); onChange(); drawPhotos();
+    } }, 'Remove'))));
+  async function addPhotos(files) {
+    onChange(); adding += 1; save.disabled = true;
+    for (const file of files) {
+      try {
+        const blob = await Store.shrink(file);
+        photos.push({ id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob) });
+        drawPhotos();
+      } catch (err) { fail('That photo could not be read. Try another.')(err); }
+    }
+    adding -= 1; save.disabled = adding > 0;
+  }
+  drawPhotos();
+  return {
+    parts: [strip, h('div', { className: 'row' },
+      fileButton('Take photo', { accept: 'image/*', capture: 'environment' }, addPhotos),
+      fileButton('Choose photos', { accept: 'image/*', multiple: true }, addPhotos))],
+    get photos() { return photos; },
+    removed,
+    cleanup: () => photos.forEach((p) => URL.revokeObjectURL(p.url)),
+  };
+}
+
 /* ---------- Scan ---------- */
 function showScan() {
   const video = h('video', { muted: true, autoplay: true, playsinline: '' });
@@ -229,7 +265,11 @@ async function showSeed(id, scanned = false) {
   if (!s) return;
   let photos = [];
   try { photos = await Store.photosFor(id); } catch (err) { fail('The photos could not be opened.')(err); }
+  let entries = [];
+  try { entries = await Store.journalFor(id); } catch (err) { fail('The journal could not be opened.')(err); }
   const urls = photos.map((p) => URL.createObjectURL(p.blob));
+  const link = (blob) => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
+  const own = [...urls];
 
   const count = h('output', { className: 'count' });
   const less = h('button', { type: 'button', className: 'step', 'aria-label': 'One less', onclick: () => change(-1) }, '−');
@@ -259,7 +299,7 @@ async function showSeed(id, scanned = false) {
 
   openSheet(s.name, [
     scanned && h('p', { className: 'hint' }, 'Found it. Change the count below, or add this barcode as a different seed.'),
-    urls.length > 0 && h('div', { className: 'photos' }, urls.map((u, i) => h('img', { src: u, alt: `${s.name}, photo ${i + 1}` }))),
+    own.length > 0 && h('div', { className: 'photos' }, own.map((u, i) => h('img', { src: u, alt: `${s.name}, photo ${i + 1}` }))),
     h('div', { className: 'stepper' }, less, count, h('button', { type: 'button', className: 'step', 'aria-label': 'One more', onclick: () => change(1) }, '+')),
     mark,
     h('dl', {}, ...[
@@ -267,11 +307,11 @@ async function showSeed(id, scanned = false) {
       fact('Stored in', s.place), fact('Sow in', s.months.map((m) => MONTHS[m - 1]).join(', ')),
       fact('Germination', Number.isFinite(s.germ) && `${s.germ}%`), fact('Harvest', s.days && `About ${s.days} days`), fact('Barcode', s.barcode), fact('Notes', s.notes)].flat()),
     h('button', { type: 'button', className: 'wide', onclick: () => showForm(s) }, 'Edit seed'),
-    ...scheduleFor(s), ...companionsFor(s),
+    ...journalPart(s, entries, link), ...exampleFor(s), ...scheduleFor(s), ...companionsFor(s),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: () => showForm(null, s.barcode) }, 'Add a different seed'),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: showScan }, 'Scan another'),
     h('button', { type: 'button', className: 'plain red wide', onclick: async () => {
-      if (!(await ask(`Delete ${s.name}?`, 'This removes the seed and its photos from this phone. It can’t be undone.', 'Delete seed'))) return;
+      if (!(await ask(`Delete ${s.name}?`, 'This removes the seed, its photos and its journal from this phone. It can’t be undone.', 'Delete seed'))) return;
       try {
         await Store.remove(s.id);
         seeds = seeds.filter((x) => x.id !== s.id);
@@ -286,9 +326,9 @@ const shortDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'nu
 const dates = (j) => `${shortDay(j.from)} to ${shortDay(j.to)}`;
 
 function scheduleFor(s) {
-  const jobs = Guide.jobs(s.type);
+  const jobs = [...Guide.jobs(s.type), ...Guide.second(s)];
   return [
-    h('h3', {}, `Planting schedule, spring ${Guide.season()}`),
+    h('h3', {}, `Planting schedule, ${Guide.season()}`),
     jobs.length
       ? h('dl', {}, jobs.flatMap((j) => [h('dt', {}, j.job), h('dd', {}, dates(j))]))
       : h('p', { className: 'hint' }, `Timing varies for this type (${s.type}). Follow the packet.`),
@@ -313,23 +353,41 @@ function companionsFor(s) {
   ];
 }
 
+/* Every job for the year, with the bed it belongs to when there is a garden plan. */
+function yearJobs(year) {
+  return seeds.filter((s) => s.qty > 0).flatMap((seed) => {
+    const places = Garden.placesFor(seed.id, year);
+    const where = (round) => places.filter((p) => p.entry.round === round).map((p) => p.bed.name).join(' and ');
+    const outside = (j) => /outside|Sow second/.test(j.job);
+    const first = Guide.jobs(seed.type, year).map((j) => ({ ...j, seed, where: outside(j) ? where(1) : '' }));
+    const again = Guide.second(seed, year).flatMap((j) => {
+      const spots = places.filter((p) => p.entry.round === 2);
+      if (!outside(j) || !spots.length) return [{ ...j, seed, where: '' }];
+      // The bed has to be free first, so use the dates worked out for that bed.
+      return spots.map((p) => ({ ...j, seed, from: new Date(p.entry.from), to: new Date(p.entry.to), where: `${p.bed.name}, after ${p.entry.after}` }));
+    });
+    return [...first, ...again];
+  }).sort((a, b) => a.from - b.from || a.seed.name.localeCompare(b.seed.name));
+}
+
 function showPlan() {
   const year = Guide.season();
   const area = h('div', {});
-  const frost = h('input', { type: 'date', required: true, min: `${year}-01-01`, max: `${year}-07-31`, value: `${year}-${Guide.frost()}` });
-  frost.addEventListener('change', () => {
-    if (!frost.value || !frost.validity.valid) { toast('Choose a date from January to July.'); return; }
-    Guide.setFrost(frost.value.slice(5));
-    drawPlan(); draw();
-  });
+  const frostBox = (value, from, to, save) => {
+    const box = h('input', { type: 'date', required: true, min: `${year}-${from}`, max: `${year}-${to}`, value: `${year}-${value}` });
+    box.addEventListener('change', () => {
+      if (!box.value || !box.validity.valid) { toast('That date is outside the usual range.'); return; }
+      save(box.value.slice(5));
+      drawPlan(); draw();
+    });
+    return box;
+  };
 
   function drawPlan() {
     const today = new Date(new Date().setHours(0, 0, 0, 0));
-    const stocked = seeds.filter((s) => s.qty > 0);
-    const jobs = stocked.flatMap((s) => Guide.jobs(s.type).map((j) => ({ ...j, seed: s })))
-      .sort((a, b) => a.from - b.from || a.seed.name.localeCompare(b.seed.name));
-    const months = Map.groupBy ? Map.groupBy(jobs, (j) => j.from.getMonth()) : jobs.reduce((m, j) => m.set(j.from.getMonth(), [...(m.get(j.from.getMonth()) || []), j]), new Map());
-    const untimed = stocked.filter((s) => !Guide.jobs(s.type).length);
+    const months = new Map();
+    for (const j of yearJobs(year)) months.set(j.from.getMonth(), [...(months.get(j.from.getMonth()) || []), j]);
+    const untimed = seeds.filter((s) => s.qty > 0 && !Guide.jobs(s.type).length);
     area.replaceChildren(
       ...[...months.values()].flatMap((list) => [
         h('h3', {}, list[0].from.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })),
@@ -338,20 +396,90 @@ function showPlan() {
           return h('li', { className: past ? 'past' : '' },
             h('button', { type: 'button', className: 'plain link', onclick: () => showSeed(j.seed.id) }, j.seed.name),
             !past && j.from <= today && h('span', { className: 'flag low' }, 'Now'),
-            h('span', { className: 'why' }, `${j.job}: ${dates(j)}${past ? ' (past)' : ''}`));
+            h('span', { className: 'why' }, `${j.job}: ${dates(j)}${past ? ' (past)' : ''}`),
+            j.where && h('span', { className: 'have' }, `In ${j.where}`));
         })),
       ]),
       ...(untimed.length ? [h('h3', {}, 'Follow the packet'), h('p', {}, untimed.map((s) => s.name).join(', '))] : []),
-      ...(stocked.length ? [] : [h('p', { className: 'empty' }, 'Add seeds and their planting dates will show up here.')]));
+      ...(seeds.some((s) => s.qty > 0) ? [] : [h('p', { className: 'empty' }, 'Add seeds and their planting dates will show up here.')]));
   }
   drawPlan();
 
-  openSheet(`Spring ${year} plan`, [
-    h('p', {}, `Set for Zone ${Guide.ZONE}, south-central Pennsylvania. Dates are counted from your average last frost.`),
-    h('label', { className: 'field' }, h('span', {}, 'Average last frost'), frost,
-      h('small', {}, 'Frost can still come after this date. Pick a later one if your garden sits in a cold spot, and check the forecast before planting out.')),
+  openSheet(`${year} calendar`, [
+    h('p', {}, `Set for Zone ${Guide.ZONE}, south-central Pennsylvania. Dates are counted from your average frosts.`),
+    h('div', { className: 'row' },
+      field('Last spring frost', frostBox(Guide.frost(), '01-01', '07-31', Guide.setFrost)),
+      field('First fall frost', frostBox(Guide.fallFrost(), '08-01', '12-31', Guide.setFallFrost))),
+    h('p', { className: 'hint' }, 'These are averages, so frost can come later in spring or earlier in fall. Check the forecast before planting out.'),
     area,
   ]);
+}
+
+/* ---------- Example photos ---------- */
+function exampleFor(s) {
+  const pictures = EXAMPLES[s.type];
+  if (!pictures) return [];
+  return [
+    h('h3', {}, `Example: ${s.type.toLowerCase()}`),
+    h('div', { className: 'photos' }, pictures.map((p) => h('figure', {},
+      h('img', { src: `examples/${p.file}`, alt: p.label, loading: 'lazy' }),
+      h('figcaption', {}, p.label, h('br'), h('a', { href: p.page, target: '_blank', rel: 'noopener' }, `${p.artist}, ${p.license}`))))),
+    h('p', { className: 'hint' }, 'These show the general type, not your exact variety, so color and shape may differ.'),
+  ];
+}
+
+/* ---------- Garden journal ---------- */
+const RATINGS = ['', 'Great', 'Good', 'Mixed', 'Poor'];
+const longDay = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+function journalPart(s, entries, link) {
+  return [
+    h('h3', {}, 'How it grew'),
+    ...entries.map((e) => h('article', { className: 'entry' },
+      h('div', { className: 'entry-top' }, h('strong', {}, longDay(e.date)), e.rating && h('span', { className: 'flag rating' }, e.rating),
+        h('button', { type: 'button', className: 'plain small', 'aria-label': `Edit entry from ${longDay(e.date)}`, onclick: () => showEntry(s, e) }, 'Edit')),
+      e.harvest && h('p', {}, `Harvest: ${e.harvest}`),
+      e.notes && h('p', { className: 'lines' }, e.notes),
+      e.photos.length > 0 && h('div', { className: 'photos' }, e.photos.map((b, i) => h('img', { src: link(b), alt: `${s.name} on ${longDay(e.date)}, photo ${i + 1}` }))))),
+    !entries.length && h('p', { className: 'hint' }, 'Keep notes and photos of how this seed does each season.'),
+    h('button', { type: 'button', className: 'second wide', onclick: () => showEntry(s) }, 'Add to journal'),
+  ];
+}
+
+function showEntry(s, old = null) {
+  let dirty = false;
+  const today = new Date().toLocaleDateString('en-CA');
+  const date = textBox(old?.date ?? today, { type: 'date', required: true, max: today });
+  const rating = h('select', {}, RATINGS.map((r) => h('option', { value: r }, r || 'Too early to say')));
+  rating.value = old?.rating ?? '';
+  const harvest = textBox(old?.harvest, { placeholder: '12 pounds' });
+  const notes = h('textarea', { rows: 5, value: old?.notes ?? '', placeholder: 'How it came up, grew, tasted, and what you would change' });
+  const save = h('button', { className: 'wide' }, old ? 'Save changes' : 'Save entry');
+  const picker = photoPicker((old?.photos ?? []).map((blob) => ({ id: crypto.randomUUID(), blob })), save, () => { dirty = true; });
+
+  openSheet(`${s.name} journal`, h('form', { oninput: () => { dirty = true; }, onsubmit: async (e) => {
+    e.preventDefault();
+    if (!rating.value && !harvest.value.trim() && !notes.value.trim() && !picker.photos.length) { toast('Add a note, photo, harvest or rating first.'); return; }
+    save.disabled = true;
+    try {
+      await Store.saveEntry({ id: old?.id ?? crypto.randomUUID(), seedId: s.id, date: date.value, rating: rating.value,
+        harvest: harvest.value.trim(), notes: notes.value.trim(), photos: picker.photos.map((p) => p.blob) });
+      await showSeed(s.id); toast('Journal saved.');
+    } catch (err) { save.disabled = false; fail('The entry was not saved. Try again.')(err); }
+  } },
+  ...picker.parts,
+  field('Date', date), field('How did it go?', rating), field('Harvest', harvest), field('Notes', notes), save,
+  old && h('button', { type: 'button', className: 'plain red wide', onclick: async () => {
+    if (!(await ask('Delete this entry?', 'This removes its notes and photos. It can’t be undone.', 'Delete entry'))) return;
+    try { await Store.removeEntry(old.id); await showSeed(s.id); } catch (err) { fail('The entry was not deleted. Try again.')(err); }
+  } }, 'Delete entry')), {
+    closeLabel: 'Back',
+    leave: async () => {
+      if (!dirty || await ask('Discard your changes?', 'What you entered here has not been saved.', 'Discard', 'Keep editing')) showSeed(s.id);
+      return false;
+    },
+    cleanup: picker.cleanup,
+  });
 }
 
 /* ---------- Add / edit ---------- */
@@ -362,13 +490,9 @@ async function showForm(seed, barcode = '') {
   if (!isNew) {
     try { photos = await Store.photosFor(s.id); } catch (err) { fail('That seed could not be opened. Try again.')(err); return; }
   }
-  photos = photos.map((p) => ({ id: p.id, blob: p.blob, url: URL.createObjectURL(p.blob) }));
-  const removed = [];
   let dirty = false;
-  let adding = 0;
 
-  const field = (label, control, hint) => h('label', { className: 'field' }, h('span', {}, label), control, hint && h('small', {}, hint));
-  const input = (value, props = {}) => h('input', { type: 'text', autocomplete: 'off', ...props, value: String(value ?? '') });
+  const input = textBox;
   const select = (options, value) => {
     const el = h('select', {}, [...new Set([...options, value])].map((o) => h('option', { value: o }, o)));
     el.value = value;
@@ -391,25 +515,7 @@ async function showForm(seed, barcode = '') {
   const months = new Set(s.months);
   const save = h('button', { className: 'wide' }, isNew ? 'Save seed' : 'Save changes');
 
-  const strip = h('div', { className: 'photos' });
-  const drawPhotos = () => strip.replaceChildren(...photos.map((p, i) => h('figure', {},
-    h('img', { src: p.url, alt: `Photo ${i + 1}` }),
-    h('button', { type: 'button', className: 'second small', 'aria-label': `Remove photo ${i + 1}`, onclick: () => {
-      removed.push(p.id); URL.revokeObjectURL(p.url); photos = photos.filter((x) => x !== p); dirty = true; drawPhotos();
-    } }, 'Remove'))));
-  drawPhotos();
-
-  async function addPhotos(files) {
-    dirty = true; adding += 1; save.disabled = true;
-    for (const file of files) {
-      try {
-        const blob = await Store.shrink(file);
-        photos.push({ id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob) });
-        drawPhotos();
-      } catch (err) { fail('That photo could not be read. Try another.')(err); }
-    }
-    adding -= 1; save.disabled = adding > 0;
-  }
+  const picker = photoPicker(photos.map((p) => ({ id: p.id, blob: p.blob })), save, () => { dirty = true; });
 
   const form = h('form', { oninput: () => { dirty = true; }, onsubmit: async (e) => {
     e.preventDefault();
@@ -421,9 +527,9 @@ async function showForm(seed, barcode = '') {
         id: s.id ?? crypto.randomUUID(), name: name.value.trim(), type: type.value, brand: brand.value.trim(),
         barcode: Store.cleanCode(code.value), qty: num(qty) ?? 0, unit: unit.value, lowAt: num(lowAt), year: num(year),
         place: place.value.trim(), days: num(days), germ: num(germ), months: [...months].sort((a, b) => a - b), notes: notes.value.trim(),
-        thumb: photos.length ? await Store.thumbnail(photos[0].blob) : '', updatedAt: new Date().toISOString(),
+        thumb: picker.photos.length ? await Store.thumbnail(picker.photos[0].blob) : '', updatedAt: new Date().toISOString(),
       };
-      await Store.save(next, photos, removed);
+      await Store.save(next, picker.photos, picker.removed);
       seeds = [...seeds.filter((x) => x.id !== next.id), next];
       navigator.storage?.persist?.().catch(() => {}); // asks the phone not to clear the data
       closeSheet(); draw(); toast(`${next.name} saved.`);
@@ -432,10 +538,7 @@ async function showForm(seed, barcode = '') {
       fail('The seed was not saved. Try again.')(err);
     }
   } },
-    strip,
-    h('div', { className: 'row' },
-      fileButton('Take photo', { accept: 'image/*', capture: 'environment' }, addPhotos),
-      fileButton('Choose photos', { accept: 'image/*', multiple: true }, addPhotos)),
+    ...picker.parts,
     field('Variety name', name),
     field('Type', type),
     h('div', { className: 'row' }, field('How many', qty), field('Counted in', unit)),
@@ -459,7 +562,7 @@ async function showForm(seed, barcode = '') {
   openSheet(isNew ? 'Add a seed' : 'Edit seed', form, {
     closeLabel: 'Cancel',
     leave: async () => !dirty || ask('Discard your changes?', 'What you entered here has not been saved.', 'Discard', 'Keep editing'),
-    cleanup: () => photos.forEach((p) => URL.revokeObjectURL(p.url)),
+    cleanup: picker.cleanup,
   });
 }
 
@@ -500,16 +603,19 @@ function showBackup() {
   } }, 'Make a backup');
 
   openSheet('Backup', [
-    h('p', {}, 'Your seeds and photos are saved only on this phone. A backup file holds all of them, so keep it somewhere else, like iCloud Drive or email.'),
+    h('p', {}, 'Your seeds, photos, journal and garden map are saved only on this phone. A backup file holds all of them, so keep it somewhere else, like iCloud Drive or email.'),
     last, make, area,
     h('h3', {}, 'Bring back a backup'),
-    h('p', {}, 'Seeds in the file replace the same seeds here. Other seeds stay as they are.'),
+    h('p', {}, 'Seeds and the garden map in the file replace the ones here. Other seeds stay as they are.'),
     fileButton('Choose backup file', { accept: '.json,application/json' }, async ([file]) => {
       try {
         const data = Store.readBackup(await file.text());
-        if (!(await ask(`Restore ${data.seeds.length} seeds?`, 'Any of these seeds already on this phone will be replaced by the backup copy.', 'Restore'))) return;
+        if (!(await ask(`Restore ${data.seeds.length} seeds?`, `Any of these seeds already on this phone will be replaced by the backup copy.${data.garden ? ' So will your garden map.' : ''}`, 'Restore'))) return;
         await Store.restore(data);
+        if (data.frost) Guide.setFrost(data.frost);
+        if (data.fallFrost) Guide.setFallFrost(data.fallFrost);
         seeds = await Store.allSeeds();
+        await Garden.load();
         closeSheet(); draw(); toast(`${data.seeds.length} seeds restored.`);
       } catch (err) { fail(err.message || 'That backup could not be opened.')(err); }
     }),
@@ -529,8 +635,9 @@ $('btn-add').addEventListener('click', () => showForm(null));
 $('btn-scan').addEventListener('click', showScan);
 $('btn-more').addEventListener('click', showBackup);
 $('btn-plan').addEventListener('click', showPlan);
+$('btn-garden').addEventListener('click', () => Garden.show());
 
-Store.allSeeds().then((all) => { seeds = all; draw(); })
+Store.allSeeds().then(async (all) => { seeds = all; await Garden.load(); draw(); })
   .catch((err) => { draw(); fail('Your seeds could not be opened. Close the app and open it again.')(err); });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);

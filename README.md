@@ -6,7 +6,9 @@ A free seed inventory app for iPhone. It runs from the Home Screen, with no App 
 - **Photos** of the packet or the seeds, taken in the app or chosen from the phone.
 - **Counts** with + and −, plus flags for Low, Out and Old seed.
 - **Germination rate** for each seed, from the packet or your own test.
-- **Planting plan** with dates to start indoors, sow and plant out, counted from your average last frost.
+- **Garden map**: label the beds on a picture from above, and get a suggested plan for each bed, with crop rotation.
+- **Calendar** for starting seeds, planting out and second sowings, counted from your average frosts.
+- **Journal** for each seed: notes, photos, harvest and how it went.
 - **Companion plants** for each vegetable, marked as research-backed, practical or tradition.
 - **Search and filters**, including what to sow this month.
 - **Works with no signal** after it has been opened once.
@@ -33,7 +35,7 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 
 ## Files
 
-`app.js` screens · `guide.js` planting times and companions · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
+`app.js` screens · `guide.js` planting times and companions · `planner.js` bed planning · `garden.js` garden map · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
 `vendor/zxing` the barcode reader
 
 ## Credits
@@ -47,7 +49,11 @@ Barcode reading uses [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9 (
   and [Purdue Extension HO-186](https://ag.purdue.edu/department/hla/extension/extension-publications-library/ext-pubs/ho-186-w.html).
 - Pairings marked "Studies": [University of Minnesota Extension](https://extension.umn.edu/planting-and-growing-guides/companion-planting-home-gardens).
   Pairings marked "Tradition" and "Practical" are common garden advice.
-- Default frost date: April 27, the later end of published estimates for the area. Change it in the app under Plan.
+- Second sowings: [University of Minnesota Extension](https://extension.umn.edu/planting-and-growing-guides/planting-vegetables-midsummer-fall-harvest) and Purdue HO-186.
+- Plant spacing: [Virginia Cooperative Extension 426-335](https://www.pubs.ext.vt.edu/426/426-335/426-335.html).
+- Rotation: [Iowa State](https://yardandgarden.extension.iastate.edu/how-to/crop-rotation-vegetable-garden) and
+  [Washington State](https://extension.wsu.edu/snohomish/croprotation/) suggest three to four years.
+- Default frost dates: April 27 and October 17, on the cautious side for the area. Change them in the app under Calendar.
 
 ## Copyright
 

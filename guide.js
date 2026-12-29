@@ -31,14 +31,50 @@ const Guide = (() => {
 
   const day = (year, monthDay, add) => new Date(year, Number(monthDay.slice(0, 2)) - 1, Number(monthDay.slice(3)) + add);
 
-  /* From August on, plan for next spring. */
-  const season = (now = new Date()) => now.getFullYear() + (now.getMonth() >= 7 ? 1 : 0);
+  /* From October on, plan for next year. */
+  const season = (now = new Date()) => now.getFullYear() + (now.getMonth() >= 9 ? 1 : 0);
+
+  const DEFAULT_FALL = '10-17';
+  const FALL_KEY = 'seed-catalog-fall-frost';
+  const fallFrost = () => {
+    const saved = localStorage.getItem(FALL_KEY);
+    return /^\d\d-\d\d$/.test(saved || '') ? saved : DEFAULT_FALL;
+  };
+  const setFallFrost = (monthDay) => localStorage.setItem(FALL_KEY, monthDay);
+
+  /* ---------- Second sowings ----------
+     Which types can be sown again in summer: University of Minnesota Extension
+     and Purdue Extension. Last safe day = first fall frost, minus days to
+     harvest, minus two weeks because growth slows as days shorten.
+     `days` is typical; the number saved on the seed is used when there is one. */
+  const AGAIN = {
+    Bean: { days: 55, warm: true }, Beet: { days: 55 }, Carrot: { days: 70 }, Corn: { days: 75, warm: true },
+    Cucumber: { days: 55, warm: true }, Kale: { days: 55 }, Lettuce: { days: 50 }, Pea: { days: 70 },
+    Radish: { days: 30 }, Spinach: { days: 45 }, Squash: { days: 50, warm: true },
+    Broccoli: { days: 60, inside: 5 }, Cabbage: { days: 70, inside: 5 },
+  };
+
+  /* The summer jobs for a seed, or [] if there isn't time for a second round. */
+  function second(seed, year = season()) {
+    const a = AGAIN[seed.type];
+    if (!a) return [];
+    const last = day(year, fallFrost(), -(seed.days || a.days) - 14);
+    const t = TIMES[seed.type];
+    // Warm crops: three weeks after the first planting ends. Cool crops: a three-week window near the end.
+    const first = a.warm ? day(year, frost(), t.out[1] * 7 + 6 + 21) : new Date(last.getFullYear(), last.getMonth(), last.getDate() - 20);
+    if (first > last || first < day(year, frost(), 35)) return [];
+    if (!a.inside) return [{ job: 'Sow second round', sow: true, second: true, from: first, to: last }];
+    const back = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - a.inside * 7);
+    return [
+      { job: 'Start second round in pots', sow: true, second: true, from: back(first), to: back(last) },
+      { job: 'Plant second round outside', sow: false, second: true, from: first, to: last },
+    ];
+  }
 
   /* The jobs for one type of seed, each with a first and last day. */
-  function jobs(type, now = new Date()) {
+  function jobs(type, year = season()) {
     const t = TIMES[type];
     if (!t) return [];
-    const year = season(now);
     const span = (from, to) => ({ from: day(year, frost(), from * 7), to: day(year, frost(), to * 7 + 6) });
     if (!t.inside) return [{ job: 'Sow outside', sow: true, ...span(t.out[0], t.out[1]) }];
     return [
@@ -128,5 +164,14 @@ const Guide = (() => {
   }
   const companions = (seed, all) => ({ good: lookUp(GOOD, seed, all), apart: lookUp(APART, seed, all) });
 
-  return { ZONE, frost, setFrost, season, day, jobs, companions };
+  /* Good (+), bad (-) or no known effect (0) between two seeds. */
+  function match(one, other) {
+    const hit = (table) => table.find(([a, b]) => (isPlant(one, a) && isPlant(other, b)) || (isPlant(one, b) && isPlant(other, a)));
+    const bad = hit(APART);
+    if (bad) return { score: -1, evidence: bad[2], why: bad[3] };
+    const good = hit(GOOD);
+    return good ? { score: 1, evidence: good[2], why: good[3] } : { score: 0 };
+  }
+
+  return { ZONE, frost, setFrost, fallFrost, setFallFrost, season, day, jobs, second, companions, match };
 })();
