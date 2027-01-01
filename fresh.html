@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gather &amp; Grow</title>
+  <meta name="robots" content="noindex">
+  <style>body { margin: 0; padding: 4rem 1.5rem; background: #f8f1e2; color: #1c1b18; font: 1.15rem/1.5 Georgia, serif; text-align: center; } a { color: #1f3a24; }</style>
+</head>
+<body>
+  <p id="say">Getting the newest Gather &amp; Grow&hellip;</p>
+  <p><a href="./">Open the app</a></p>
+  <script>
+    /* Clears old copies of the app's own files, then opens the newest one. Saved
+       seeds are in the phone's database, which this page never touches. */
+    (async () => {
+      if (!navigator.onLine) { document.getElementById('say').textContent = 'You are offline. Connect, then open this page again.'; return; }
+      try {
+        const scope = new URL('./', location.href).href;
+        for (const reg of await navigator.serviceWorker?.getRegistrations() ?? []) if (reg.scope === scope) await reg.unregister();
+        for (const key of await caches.keys()) if (key.startsWith('seed-catalog-')) await caches.delete(key);
+      } catch (err) { console.error(err); }
+      location.replace('./');
+    })();
+  </script>
+</body>
+</html>
