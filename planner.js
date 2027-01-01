@@ -68,15 +68,48 @@ const Planner = (() => {
     return points - placed.length * 5;
   }
 
-  /* Room for this many plants, without suggesting more than a family could use. */
-  const count = (type, space) => Math.max(1, Math.min(CROPS[type].least * 6, Math.floor(space / feet(type) + 1e-6)));
+  /* The bed's size in feet, along the north side and away from it. */
+  function sides(bed) {
+    const [long, short] = [Math.max(bed.length, bed.width), Math.min(bed.length, bed.width)];
+    return bed.north === 'short' ? { along: short, across: long } : { along: long, across: short };
+  }
+  /* Each crop needs a strip at least one spacing deep, or its row crowds the next one. */
+  const depth = (crops) => crops.reduce((sum, c) => sum + CROPS[c.type].spacing / 12, 0);
+  const crowded = (bed, crops) => crops.length > 1 && depth(crops) > sides(bed).across + 1e-6;
+
+  /* A crop gets a strip running east to west. `along` and `deep` are its size in feet,
+     and `most` is how many plants fit in straight rows at the right spacing. */
+  function strip(type, bed, part) {
+    const gap = CROPS[type].spacing / 12;
+    const { along, across } = sides(bed);
+    const deep = across * part;
+    const each = Math.max(1, Math.floor(along / gap + 1e-6));
+    const rows = Math.max(1, Math.floor(deep / gap + 1e-6));
+    return { along, deep, across, each, most: Math.max(1, Math.min(rows * each, Math.floor((part * area(bed)) / feet(type) + 1e-6))) };
+  }
+
+  /* The number you asked for if it fits; otherwise no more than a family could use. */
+  const count = (crop, bed, part) => Math.min(strip(crop.type, bed, part).most, crop.want || CROPS[crop.type].least * 6);
+
+  /* Where each plant goes: [{ x, y }] in feet from the strip's corner, and the plants in each row. */
+  function spots(entry, bed) {
+    const s = strip(entry.type, bed, entry.part);
+    const n = Math.min(entry.plants, s.most);
+    const lines = Math.ceil(n / s.each);
+    const rows = Array.from({ length: lines }, (_, i) => Math.floor(n / lines) + (i < n % lines ? 1 : 0));
+    return { ...s, rows, plants: rows.flatMap((k, i) => Array.from({ length: k }, (_, j) => ({ x: ((j + 0.5) / k) * s.along, y: ((i + 0.5) / lines) * s.deep }))) };
+  }
 
   /* Shares a bed's space among its crops and counts plants. */
   function share(bed, crops) {
     const total = crops.reduce((sum, c) => sum + need(c.type), 0);
+    // Every crop gets one spacing of depth first; the rest is shared by how much room each needs.
+    const { across } = sides(bed);
+    const spare = across - depth(crops);
     return crops.map((c) => {
-      const part = (need(c.type) / total) * area(bed);
-      return { ...c, part: need(c.type) / total, plants: count(c.type, part) };
+      const own = CROPS[c.type].spacing / 12;
+      const part = spare >= 0 ? (own + spare * (need(c.type) / total)) / across : own / depth(crops);
+      return { ...c, part, plants: count(c, bed, part) };
     }).sort((a, b) => (CROPS[b.type].tall || 0) - (CROPS[a.type].tall || 0) || a.name.localeCompare(b.name));
   }
 
@@ -105,7 +138,7 @@ const Planner = (() => {
         if (points === null) continue;
         sunny = true;
         const used = spring[bed.id].reduce((sum, s) => sum + need(s.type), 0);
-        if (used + need(seed.type) > area(bed) + 1e-6) continue;
+        if (used + need(seed.type) > area(bed) + 1e-6 || crowded(bed, [...spring[bed.id], seed])) continue;
         fits = true;
         const ago = lastGrown(familyOf(seed.type), bed, year, plans);
         if (ago === 1 || (strict && ago) || spring[bed.id].some((s) => Guide.match(seed, s).score < 0)) continue;
@@ -144,6 +177,7 @@ const Planner = (() => {
       const space = e.part * area(bed);
       const stay = first.filter((x) => x !== e).concat(result);
       const best = seeds.filter((s) => familyOf(s.type) && familyOf(s.type) !== familyOf(e.type) && need(s.type) <= space + 1e-6
+        && (first.length === 1 || CROPS[s.type].spacing / 12 <= strip(s.type, bed, e.part).deep + 1e-6)
         && (bed.sun === 'full' || CROPS[s.type].shade) && !result.some((r) => r.seedId === s.id) && !lastGrown(familyOf(s.type), bed, year, plans))
         .map((s) => ({ s, job: Guide.second(s, year).at(-1), 
           // Reusing a family already in this bed leaves the other beds open to it next year.
@@ -153,7 +187,7 @@ const Planner = (() => {
         .sort((a, b) => b.points - a.points || need(b.s.type) - need(a.s.type) || a.s.name.localeCompare(b.s.name))[0];
       if (best) {
         const from = free > best.job.from ? free : best.job.from;
-        result.push({ ...entry(best.s, 2), after: e.name, part: e.part, plants: count(best.s.type, space),
+        result.push({ ...entry(best.s, 2), after: e.name, part: e.part, plants: count(best.s, bed, e.part),
           from: from.toISOString(), to: best.job.to.toISOString() });
       }
     }
@@ -171,5 +205,5 @@ const Planner = (() => {
     return years;
   }
 
-  return { CROPS, FAMILIES, ROTATE, area, need, familyOf, lastGrown, share, summer, suggest, rotation };
+  return { CROPS, FAMILIES, ROTATE, area, need, familyOf, lastGrown, count, crowded, strip, spots, share, summer, suggest, rotation };
 })();

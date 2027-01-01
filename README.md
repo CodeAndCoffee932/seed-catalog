@@ -4,9 +4,9 @@ A free seed and garden app for iPhone. It runs from the Home Screen, with no App
 
 - **Scan** a packet's barcode. A new code opens a form to fill in once; after that, scanning it opens the seed.
 - **Photos** of the packet or the seeds, taken in the app or chosen from the phone.
-- **Counts** with + and −, plus flags for Low, Out and Old seed.
+- **Counts** of packets with + and −, and of the actual seeds inside them, plus flags for Low, Out and Old seed.
 - **Germination rate** for each seed, from the packet or your own test.
-- **Garden map**: label the beds on a picture from above, and get a suggested plan for each bed, with crop rotation.
+- **Garden map**: label the beds on a picture, and get a plan for each bed with crop rotation, how many plants fit, where each one goes and how many seeds to start. One tap takes those seeds off your count.
 - **Today**: jobs to do now, missed and coming up, your own jobs, and a seed shopping list. Checking off a job moves the ones that depend on it.
 - **Wish list** and a warning when you already have a variety.
 - **Seed details** such as depth, spacing, height, sun, lot number and price, plus germination tests and how many seeds to start.
@@ -44,7 +44,7 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 
 ## Changing the app
 
-When any file changes, raise the number in `sw.js` (`seed-catalog-v11`) and `VERSION` in `app.js` together. Phones then offer the update.
+When any file changes, raise the number in `sw.js` (`seed-catalog-v12`) and `VERSION` in `app.js` together. Phones then offer the update.
 
 If a phone is stuck on an old copy, open `fresh.html` at the app's address in Safari. It clears the old app files, never the seeds. Give the icon and `app.webmanifest` new file names when they change, because phones hold on to the old ones.
 

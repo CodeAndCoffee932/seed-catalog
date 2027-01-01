@@ -24,11 +24,21 @@ const Store = (() => {
     resist: { label: 'Disease resistance' },
     source: { label: 'Where it came from', pick: ['Bought', 'Saved from my garden', 'Gift or swap'] },
     lot: { label: 'Lot number' },
-    count: { label: 'Seeds in a packet', type: 'number', step: '1' },
+    count: { label: 'Seeds in each packet', type: 'number', step: '1', hint: '20', amount: true },
+    left: { label: 'Seeds left', type: 'number', step: '1', amount: true },
     price: { label: 'Price paid ($)', type: 'number', step: '0.01' },
     bought: { label: 'Bought on', type: 'date' },
     link: { label: 'Web page', type: 'url', hint: 'https://' },
   };
+  /* How many actual seeds there are. `left` is only saved once a packet has been
+     opened or counted; until then it is packets times seeds in each. */
+  function seedsLeft(s) {
+    if (s.wish) return null;
+    if (s.unit === 'seeds') return s.qty;
+    if (s.unit !== 'packets') return null;
+    if (s.qty === 0) return 0;
+    return s.left ?? (s.count ? Math.round(s.qty * s.count) : null);
+  }
   let opening;
 
   function open() {
@@ -96,6 +106,8 @@ const Store = (() => {
   });
 
   const saveSeed = (seed) => write((s) => s.put(seed));
+  /* Takes seeds from the count and marks them started together, so it can't half happen. */
+  const saveStart = (seed, garden) => write((s, p, g) => { s.put(seed); g.put(garden); });
 
   async function remove(seedId) {
     const photos = await photosFor(seedId);
@@ -234,17 +246,22 @@ const Store = (() => {
     const beds = g.beds.filter((b) => b && text(b.id) && Array.isArray(b.points) && b.points.length > 2
       && b.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))
       .map((b) => ({ id: b.id, points: b.points, name: text(b.name) || 'Bed', kind: b.kind === 'other' ? 'other' : 'bed',
-        length: number(b.length) || 1, width: number(b.width) || 1, sun: ['full', 'part', 'shade'].includes(b.sun) ? b.sun : 'full',
+        length: number(b.length) || 1, width: number(b.width) || 1, sun: ['full', 'part', 'shade'].includes(b.sun) ? b.sun : 'full', north: b.north === 'short' ? 'short' : 'long',
         past: b.past && number(b.past.year) && text(b.past.family) ? { year: b.past.year, family: b.past.family } : null }));
     const plans = {};
     for (const [year, plan] of Object.entries(g.plans && typeof g.plans === 'object' ? g.plans : {})) {
       if (!/^\d{4}$/.test(year) || !plan) continue;
       plans[year] = Object.fromEntries(beds.filter((b) => Array.isArray(plan[b.id])).map((b) => [b.id, plan[b.id]
         .filter((e) => e && text(e.seedId) && text(e.name) && Object.hasOwn(Planner.CROPS, e.type))
-        .map((e) => ({ seedId: e.seedId, name: e.name, type: e.type, round: e.round === 2 ? 2 : 1, part: number(e.part) ?? 1, plants: number(e.plants) ?? 1,
+        .map((e) => ({ seedId: e.seedId, name: e.name, type: e.type, round: e.round === 2 ? 2 : 1, part: number(e.part) ?? 1, plants: number(e.plants) ?? 1, ...(number(e.want) ? { want: e.want } : {}),
           ...(e.round === 2 ? { after: text(e.after), from: text(e.from), to: text(e.to) } : {}) }))]));
     }
-    return { id: 'garden', photo: fromDataUrl(g.photo), beds, plans, left: null };
+    const started = {};
+    for (const [year, list] of Object.entries(g.started && typeof g.started === 'object' ? g.started : {})) {
+      if (!/^\d{4}$/.test(year) || !list) continue;
+      started[year] = Object.fromEntries(Object.entries(list).filter(([, x]) => x && number(x.seeds) && isDay(x.date)).map(([key, x]) => [key, { seeds: x.seeds, date: x.date, packets: number(x.packets) ?? 0 }]));
+    }
+    return { id: 'garden', photo: fromDataUrl(g.photo), beds, plans, started, left: null };
   }
 
   /* Checks the whole file before anything is saved. */
@@ -283,6 +300,17 @@ const Store = (() => {
     const now = await getTasks();
     const ids = new Set(tasks.own.map((o) => o.id));
     const old = (await Promise.all(seeds.map((s) => photosFor(s.id)))).flat();
+    // Counts go back to the backup's, so what was taken since then must be forgotten too.
+    const here = await getGarden();
+    const back = new Set(seeds.map((s) => s.id));
+    const others = {};
+    for (const [year, list] of Object.entries(here?.started || {})) others[year] = Object.fromEntries(Object.entries(list).filter(([key]) => !back.has(key.replace(/:\d$/, ''))));
+    const map = garden || here;
+    if (map) {
+      const started = { ...others };
+      for (const [year, list] of Object.entries(garden?.started || {})) started[year] = { ...started[year], ...list };
+      garden = { ...map, started };
+    }
     return write((s, p, g, j) => {
       old.forEach((x) => p.delete(x.id));
       journal.forEach((x) => j.put(x));
@@ -303,9 +331,9 @@ const Store = (() => {
       if (typeof v === 'string' && /^[=+\-@]/.test(t)) t = `'${t}`; // stop spreadsheets running it as a formula
       return `"${t.replaceAll('"', '""')}"`;
     };
-    const rows = [columns.map((c) => cell(c[0])), ...seeds.map((s) => columns.map((c) => cell(s[c[1]])))];
+    const rows = [columns.map((c) => cell(c[0])), ...seeds.map((s) => columns.map((c) => cell(c[1] === 'left' ? seedsLeft(s) : s[c[1]])))];
     return new Blob(['\ufeff' + rows.map((r) => r.join(',')).join('\r\n')], { type: 'text/csv' });
   }
 
-  return { DETAILS, getTasks, saveTasks, getDoc, saveDoc, allEntries, getGarden, saveGarden, journalFor, saveEntry, removeEntry, allSeeds, photosFor, save, saveSeed, remove, cleanCode, toCanvas, shrink, thumbnail, backup, readBackup, restore, csv };
+  return { DETAILS, seedsLeft, getTasks, saveTasks, getDoc, saveDoc, allEntries, getGarden, saveGarden, journalFor, saveEntry, removeEntry, allSeeds, photosFor, save, saveSeed, saveStart, remove, cleanCode, toCanvas, shrink, thumbnail, backup, readBackup, restore, csv };
 })();

@@ -1,5 +1,5 @@
 /* Shown on the Backup screen. Keep it the same as the number in sw.js. */
-const VERSION = 11;
+const VERSION = 12;
 
 /* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 
@@ -67,6 +67,38 @@ function sowNow(s) {
   return [...Guide.jobs(s), ...Guide.second(s)].some((j) => j.sow && j.from < next && j.to >= first);
 }
 const amount = (s) => `${s.qty} ${s.qty === 1 && s.unit.endsWith('s') ? s.unit.slice(0, -1) : s.unit}`;
+const seedWords = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'seed' : 'seeds'}`;
+/* The actual seeds, in words. "About" until you count them or start using them. */
+function seedsText(s) {
+  const n = s.unit === 'packets' ? Store.seedsLeft(s) : null;
+  return n ? `${s.left == null ? 'About ' : ''}${seedWords(n)}` : '';
+}
+/* Seeds left after the number of packets changes. Blank means every packet is full. */
+function leftAfter(s, qty, count = s.count) {
+  if (s.left == null || qty === 0) return null;
+  if (!count || qty === s.qty) return s.left;
+  const left = qty > s.qty ? s.left + Math.round((qty - s.qty) * count) : Math.min(s.left, Math.round(qty * count));
+  return left === Math.round(qty * count) ? null : left;
+}
+/* Takes away seeds you used. A packet goes once its seeds are gone. */
+function afterUsing(s, used) {
+  const left = Store.seedsLeft(s) - used;
+  if (s.unit === 'seeds') return { qty: left };
+  const qty = left === 0 ? 0 : s.count ? Math.min(s.qty, Math.ceil(left / s.count)) : s.qty;
+  return { qty, left: left === 0 || left === qty * s.count ? null : left };
+}
+/* Puts back seeds that were taken by mistake. */
+function afterReturning(s, back, packets = 0) {
+  if (s.unit !== 'seeds' && s.unit !== 'packets') return {};
+  if (s.unit === 'seeds') return { qty: s.qty + back };
+  const left = (Store.seedsLeft(s) || 0) + back;
+  const qty = s.count ? Math.max(s.qty, Math.ceil(left / s.count)) : Math.max(s.qty + packets, 1);
+  return { qty, left: left === qty * s.count ? null : left };
+}
+/* Percent expected to sprout: yours, or the usual for that plant. */
+const sproutRate = (s) => (Number.isFinite(s.germ) && s.germ > 0 ? s.germ : Plants.find(s)?.germ || 75);
+/* One in ten extra covers seedlings that are lost after they sprout. */
+const seedsToStart = (s, plants) => Math.ceil((plants / (sproutRate(s) / 100)) * 1.1 - 1e-9);
 const TESTS = { all: (s) => !s.wish, sow: (s) => !s.wish && sowNow(s), low: isLow, old: (s) => !s.wish && isOld(s), wish: (s) => s.wish === true };
 
 /* Seeds you already have under the same name, so you don't buy them twice. */
@@ -93,7 +125,7 @@ function card(s, open = () => showSeed(s.id)) {
       h('strong', {}, s.name),
       h('span', { className: 'sub' }, [s.type, s.brand, s.year].filter(Boolean).join(' · ')),
       h('span', { className: 'flags' }, flags(s))),
-    !s.wish && h('span', { className: 'qty' }, amount(s))));
+    !s.wish && h('span', { className: 'qty' }, amount(s), seedsText(s) && h('small', {}, seedsText(s)))));
 }
 
 function draw() {
@@ -303,18 +335,44 @@ async function showSeed(id, scanned = false) {
     count.textContent = amount(s);
     less.disabled = s.qty === 0;
     mark.replaceChildren(...flags(s).filter(Boolean));
+    drawSeeds();
   };
-  async function change(by) {
-    const before = s.qty;
+  const change = (by) => {
+    const qty = Math.max(0, Math.round((s.qty + by) * 100) / 100);
+    return update({ qty, left: leftAfter(s, qty) });
+  };
+  /* The line under the packets: how many actual seeds, and a box to take some away. */
+  const inside = h('div', { className: 'inside' });
+  function drawSeeds() {
+    const n = Store.seedsLeft(s);
+    const ask1 = (label, button, act, max) => {
+      const box = textBox('', { type: 'number', min: '1', max, step: '1', inputmode: 'numeric', required: true });
+      return h('form', { className: 'row typed', onsubmit: (e) => { e.preventDefault(); act(Number(box.value)); } }, field(label, box), h('button', { className: 'second' }, button));
+    };
+    inside.replaceChildren(...(s.wish || s.qty === 0 ? [] : n !== null ? [
+      s.unit === 'packets' && h('p', { className: 'total' }, `${seedsText(s)} left`),
+      s.unit === 'packets' && s.count > 0 && h('p', { className: 'hint' }, `${seedWords(s.count)} in each full packet`),
+      ask1('Seeds you used', 'Take away', async (used) => {
+        if (used > n) { toast(`You only have ${seedWords(n)}.`); return; }
+        if (await update(afterUsing(s, used))) toast(`${seedWords(used)} taken away. ${seedWords(n - used)} left.`);
+      }, '99999'),
+    ] : s.unit === 'packets' ? [
+      ask1('How many seeds are in each packet?', 'Save', (count) => update({ count }), '99999'),
+    ] : []).filter(Boolean));
+  }
+  let kept = { qty: s.qty, left: s.left, count: s.count, wish: s.wish }; // what is really saved
+  async function update(next) {
     const wished = s.wish;
-    s.qty = Math.max(0, Math.round((s.qty + by) * 100) / 100);
+    Object.assign(s, next);
     if (s.qty > 0) s.wish = false; // bought it
     s.updatedAt = new Date().toISOString();
     drawCount();
     draw();
-    try { await Store.saveSeed(s); if (wished && !s.wish) toast(`${s.name} moved from your wish list to your seeds.`); } catch (err) {
-      s.qty = before; s.wish = wished; drawCount(); draw();
+    const now = { qty: s.qty, left: s.left, count: s.count, wish: s.wish };
+    try { await Store.saveSeed(s); kept = now; if (wished && !s.wish) toast(`${s.name} moved from your wish list to your seeds.`); return true; } catch (err) {
+      Object.assign(s, kept); drawCount(); draw();
       fail('The new count was not saved. Try again.')(err);
+      return false;
     }
   }
   drawCount();
@@ -328,14 +386,14 @@ async function showSeed(id, scanned = false) {
     scanned && h('p', { className: 'hint' }, 'Found it. Change the count below, or add this barcode as a different seed.'),
     own.length > 0 && h('div', { className: 'photos' }, own.map((u, i) => h('img', { src: u, alt: `${s.name}, photo ${i + 1}` }))),
     h('div', { className: 'stepper' }, less, count, h('button', { type: 'button', className: 'step', 'aria-label': 'One more', onclick: () => change(1) }, '+')),
-    mark,
+    inside, mark,
     glance(s),
     h('h3', {}, 'About this seed'),
     h('dl', {}, ...[
       fact('Type', s.type), fact('Brand', s.brand), fact('Packed for', s.year && String(s.year)), fact('Seed life', life),
       fact('Stored in', s.place), fact('Sow in', s.months.map((m) => MONTHS[m - 1]).join(', ')),
       fact('Germination', Number.isFinite(s.germ) && `${s.germ}%`), fact('Days to harvest', s.days && `About ${s.days}`), fact('Barcode', s.barcode),
-      ...Object.entries(Store.DETAILS).filter(([key]) => key !== 'link' && !GLANCE.includes(key)).map(([key, d]) => fact(d.label.replace(' ($)', ''),
+      ...Object.entries(Store.DETAILS).filter(([key, d]) => key !== 'link' && !d.amount && !GLANCE.includes(key)).map(([key, d]) => fact(d.label.replace(' ($)', ''),
         key === 'price' ? s.price && `$${s.price.toFixed(2)}` : key === 'bought' ? s.bought && longDay(s.bought) : s[key] && String(s[key]))),
       fact('Notes', s.notes)].flat()),
     /^https?:\/\//i.test(s.link || '') && h('a', { className: 'button second wide', href: s.link, target: '_blank', rel: 'noopener' }, 'Open its web page'),
@@ -358,20 +416,18 @@ async function showSeed(id, scanned = false) {
 /* ---------- How many to start, and germination tests ---------- */
 function startPart(s) {
   const known = Number.isFinite(s.germ) && s.germ > 0;
-  const rate = known ? s.germ : 75;
   const want = textBox('', { type: 'number', min: '1', max: '9999', step: '1', inputmode: 'numeric', placeholder: '12' });
   const answer = h('p', { role: 'status', className: 'lines' });
   want.addEventListener('input', () => {
     const plants = Number(want.value);
-    // One in ten extra covers seedlings that are lost after they sprout.
-    const need = Math.ceil((plants / (rate / 100)) * 1.1 - 1e-9);
-    answer.textContent = plants > 0 && want.validity.valid ? `Start ${need} ${need === 1 ? 'seed' : 'seeds'}.${s.unit === 'seeds' && s.qty < need ? ` You have ${s.qty}.` : ''}` : '';
+    const need = seedsToStart(s, plants);
+    answer.textContent = plants > 0 && want.validity.valid ? `Start ${need} ${need === 1 ? 'seed' : 'seeds'}.${Store.seedsLeft(s) !== null && Store.seedsLeft(s) < need ? ` You have ${seedsText(s).toLowerCase() || seedWords(s.qty)}.` : ''}` : '';
   });
   const planted = textBox('10', { type: 'number', min: '1', max: '999', step: '1', inputmode: 'numeric', required: true });
   const sprouted = textBox('', { type: 'number', min: '0', max: '999', step: '1', inputmode: 'numeric', required: true });
   return [
     h('h3', {}, 'How many to start'),
-    field('Plants you want', want, `${known ? `Uses ${s.germ}% germination` : 'No germination rate is saved, so this assumes 75%'}, plus 10% extra for lost seedlings.${isOld(s) ? ' This seed is old, so test it first.' : ''}`),
+    field('Plants you want', want, `${known ? `Uses ${s.germ}% germination` : `No germination rate is saved, so this uses ${sproutRate(s)}%, a cautious figure`}, plus 10% extra for lost seedlings.${isOld(s) ? ' This seed is old, so test it first.' : ''}`),
     answer,
     h('details', {}, h('summary', {}, 'Germination tests'),
       ...(s.tests || []).map((t) => h('p', {}, `${longDay(t.date)}: ${t.sprouted} of ${t.planted} sprouted (${Math.round((t.sprouted / t.planted) * 100)}%)`)),
@@ -456,7 +512,7 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 /* Every job for the year, with the bed it belongs to when there is a garden plan.
    Checking off a job moves the ones that depend on it. */
 function yearJobs(year) {
-  return seeds.filter((s) => s.qty > 0 || Today.begun(s.id, year)).flatMap((seed) => {
+  return seeds.filter((s) => s.qty > 0 || Today.begun(s.id, year) || Garden.startedOn(s.id, year)).flatMap((seed) => {
     const places = Garden.placesFor(seed.id, year);
     const where = (round) => places.filter((p) => p.entry.round === round).map((p) => p.bed.name).join(' and ');
     const first = Guide.jobs(seed, year).map((j) => ({ ...j, where: j.k === 'out' ? where(1) : '' }));
@@ -636,7 +692,21 @@ async function showForm(seed, barcode = '', photo = null) {
   const save = h('button', { className: 'wide' }, isNew ? 'Save seed' : 'Save changes');
   const wish = h('input', { type: 'checkbox', checked: s.wish === true });
   const owned = h('div', { className: 'row' }, field('How many', qty), field('Counted in', unit));
-  const syncWish = () => { owned.hidden = wish.checked; qty.disabled = wish.checked; };
+  const actual = h('div', { className: 'row' });
+  const syncWish = () => { owned.hidden = wish.checked; qty.disabled = wish.checked; actual.hidden = wish.checked || unit.value !== 'packets'; };
+  let counted = unit.value;
+  unit.addEventListener('change', () => { // keeps the number of seeds when you switch how they are counted
+    const perPacket = Number(extra.count.value) || null;
+    const was = { qty: Number(qty.value), unit: counted, count: perPacket, left: extra.left.value === '' ? null : Number(extra.left.value) };
+    const total = Store.seedsLeft(was);
+    if (total && counted === 'packets' && unit.value === 'seeds') qty.value = String(total);
+    if (total && counted === 'seeds' && unit.value === 'packets') {
+      qty.value = String(perPacket ? Math.ceil(total / perPacket) : 1);
+      extra.left.value = String(total); typed.add('left');
+    }
+    counted = unit.value;
+    syncWish();
+  });
   wish.addEventListener('change', () => { if (!wish.checked && Number(qty.value) === 0) qty.value = '1'; syncWish(); });
   syncWish();
 
@@ -658,11 +728,13 @@ async function showForm(seed, barcode = '', photo = null) {
       extra[key].options[0].textContent = usual ? `${usual} (usual)` : 'Not set';
     }
     for (const key of ['depth', 'space', 'rows', 'height', 'sprout', 'temp']) extra[key].placeholder = plant?.[key] ? `Usually ${plant[key]}` : Store.DETAILS[key].hint;
+    extra.left.placeholder = Number(qty.value) > 0 && Number(extra.count.value) > 0 ? String(Math.round(qty.value * extra.count.value)) : '';
     summary.replaceChildren(...(plant || Guide.jobs(now).length ? [glance(now)] : []));
   };
+  actual.append(field('Seeds in each packet', extra.count), field('Seeds left now', extra.left, 'Only if you opened one'));
   const moreTitle = h('summary', {}, 'More packet details');
   const mainFields = Object.entries(Store.DETAILS).filter(([, d]) => d.main).map(([key, d]) => field(d.label, extra[key]));
-  const more = h('details', {}, moreTitle, Object.entries(Store.DETAILS).filter(([, d]) => !d.main).map(([key, d]) => field(d.label, extra[key])));
+  const more = h('details', {}, moreTitle, Object.entries(Store.DETAILS).filter(([, d]) => !d.main && !d.amount).map(([key, d]) => field(d.label, extra[key])));
 
   /* Says so when you already have this variety, before you buy or add it again. */
   const have = h('div', { role: 'status' });
@@ -711,7 +783,7 @@ async function showForm(seed, barcode = '', photo = null) {
       if (!news.isConnected || !sheet.open) return;
       for (const key of ['name', 'type', 'brand', 'days', 'germ', 'year']) put(key, got[key]);
       for (const [key, value] of Object.entries(got.more)) put(key, value);
-      const inMore = Object.keys(extra).filter((key) => filled.has(key) && !Store.DETAILS[key].main).length;
+      const inMore = Object.keys(extra).filter((key) => filled.has(key) && !Store.DETAILS[key].main && !Store.DETAILS[key].amount).length;
       if (inMore) moreTitle.textContent = `More packet details (${inMore} filled in)`;
       if (same) put('brand', same.brand);
       checkTwins();
@@ -755,6 +827,10 @@ async function showForm(seed, barcode = '', photo = null) {
         place: place.value.trim(), days: num(days), germ: num(germ), months: [...months].sort((a, b) => a - b), notes: notes.value.trim(),
         thumb: picker.photos.length ? await Store.thumbnail(picker.photos[0].blob) : '', updatedAt: new Date().toISOString(),
       };
+      if (next.wish || next.unit !== 'packets') next.left = null;
+      else if (!typed.has('left')) next.left = leftAfter(s, next.qty, next.count);
+      else if (next.left === 0) Object.assign(next, { qty: 0, left: null });
+      else if (next.left) { next.qty = next.count ? Math.min(next.qty || Infinity, Math.ceil(next.left / next.count)) : next.qty || 1; if (next.left === next.qty * next.count) next.left = null; }
       await Store.save(next, picker.photos, picker.removed);
       seeds = [...seeds.filter((x) => x.id !== next.id), next];
       navigator.storage?.persist?.().catch(() => {}); // asks the phone not to clear the data
@@ -771,7 +847,7 @@ async function showForm(seed, barcode = '', photo = null) {
     field('Type', type), summary,
     ...mainFields,
     h('label', { className: 'check' }, wish, h('span', {}, 'On my wish list. I don’t have it yet.')),
-    owned,
+    owned, actual,
     h('div', { className: 'row' }, field('Packed for year', year), field('Warn me at', lowAt)),
     field('Brand or source', brand),
     field('Where it’s stored', place),

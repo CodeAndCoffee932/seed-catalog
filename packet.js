@@ -176,7 +176,14 @@ const Packet = (() => {
     const sprout = /(?:days? to (?:germinat\w*|emerge\w*|sprout\w*)|germinat\w*|emerge\w*|sprouts?)(?: in| time)?[^\d\n%]{0,12}(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?(?!\d|\s*%|\s*°)/i.exec(text);
     const temp = /(\d{2})\s*°?\s*F?\s*(?:-|–|—|to)\s*(\d{2,3})\s*°\s*F?/i.exec(text);
     const lot = /\blot\b\s*(?:no\.?|number|#)?\s*[:#.]?\s*([A-Z0-9][A-Z0-9-]{2,14})\b/i.exec(text);
-    const count = /(?:^|[^\d.,])(\d{1,2},\d{3}|\d{1,5})\s*(?:\+\s*)?seeds\b(?!\s*(?:per|every|each|\d|in\b|apart|deep))/im.exec(text);
+    // "Sow 3 seeds, 1 inch apart" is a direction, not how many are in the packet.
+    const count = /seed count\s*:?\s*(?:approx\.?\s*)?(\d{1,2},\d{3}|\d{1,5})\b/i.exec(text)
+      || [...text.matchAll(/(?:^|[^\d.,/])(\d{1,2},\d{3}|\d{1,5})\s*(?:\+\s*)?(?:seeds|semillas)\b(?!\s*(?:\/|per|every|each|cada|por|to (?:a|an|each|the|every)\b|a \d|\d|in\b|apart|deep))/gim)]
+        .find((m) => {
+          const before = text.slice(Math.max(0, m.index - 45), m.index + 1);
+          const verb = '(?:sow|plant|place|drop|put|thin|group|hill|siembr|plante|coloque|ponga)\\w*\\b';
+          return !new RegExp(`\\b${verb}[^.\\n]{0,25}$|\\b${verb}[^.\\d]{0,25}$`, 'i').test(before) && !/(?:-|–|—|\bto|\ba)\s*$/.test(before);
+        });
     const price = /\$\s?(\d{1,2}\.\d{2})\b/.exec(text);
     const flat = text.replace(/\s*\n\s*/g, ' ').split(/(?<=[.;!])\s+/).filter((s) => s.length < 170);
     const when = flat.filter((s) => /\b(?:sow|start|plant|seed)\w*\b/i.test(s) && /\bfrost\b|\bweeks?\b|\bspring\b|\bsummer\b|\bin fall\b|\bautumn\b/i.test(s)).slice(0, 2).join(' ');

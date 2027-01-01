@@ -127,6 +127,10 @@ fieldset { border: 0; padding: 0; margin: 14px 0 0; min-width: 0; }
 .stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 10px; padding: 10px; background: var(--cream); border-radius: 12px; }
 .step { width: 58px; height: 58px; font-size: 1.9rem; line-height: 1; padding: 0; }
 .count { font: 700 1.6rem var(--head); text-align: center; }
+.inside .total { margin: 0; font: 700 1.3rem var(--head); text-align: center; }
+.inside .total + .hint { margin: 2px 0 8px; text-align: center; }
+.inside form { align-items: end; }
+.qty small { display: block; margin-top: 3px; font: 400 .85rem/1.2 Georgia, serif; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 16px 0; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
@@ -177,9 +181,16 @@ button.tag::after { content: ""; position: absolute; inset: -8px; }
   background: var(--ink); color: #fff; font: 700 .8rem var(--head);
 }
 .compass { text-align: center; font: 600 1rem var(--head); margin-bottom: 4px; }
-.strips { display: flex; flex-direction: column; height: 280px; border: 3px solid var(--wood); border-radius: 6px; overflow: hidden; }
-.strips div { flex: 1 1 0; min-height: 44px; padding: 4px 10px; display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 10px; background: var(--cream); }
+.strips { margin: 0 auto 8px; border: 3px solid var(--wood); border-radius: 6px; overflow: hidden; }
+.strips div { background: var(--cream); }
 .strips div:nth-child(even) { background: #dfe4cf; }
+.strips p { margin: 0; padding: 5px 10px 2px; display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; }
+.strips svg { display: block; width: 100%; }
+.strips circle { fill: var(--willow); }
+.wanted { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.starts .total { flex: 1 0 100%; display: block; font: 700 1.2rem var(--head); }
+.starts .short { display: block; color: #8f2d1e; font-weight: 700; }
+.starts button { margin: 8px 8px 4px 0; }
 .strips b { font-family: var(--head); }
 .rotation .full { grid-column: 1 / -1; font: 700 1.12rem var(--head); color: var(--ink); }
 
