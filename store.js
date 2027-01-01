@@ -1,5 +1,5 @@
 /* Everything that saves or loads data. Seeds and photos stay in this phone's
-   own database (IndexedDB); nothing is sent anywhere. */
+   own database (IndexedDB) and are never sent anywhere. */
 const Store = (() => {
   const DB_NAME = 'seed-catalog';
 
@@ -125,7 +125,7 @@ const Store = (() => {
   const saveTasks = (tasks) => write((s, p, g) => g.put(tasks));
   /* One saved record per extra section (kitchen, beds and so on), kept as { id, ... }.
      Each section checks its own record with clean() when a backup is brought back. */
-  const SECTIONS = { kitchen: () => Kitchen, care: () => Care };
+  const SECTIONS = { kitchen: () => Kitchen, care: () => Care, market: () => Market, family: () => Family, grounds: () => Grounds, doctor: () => Doctor, preserve: () => Preserve, report: () => Report, weather: () => Weather };
   const getDoc = async (id) => (await read('garden', (g) => g.get(id))) || null;
   const saveDoc = (doc) => write((s, p, g) => g.put(doc));
   const allEntries = () => read('journal', (j) => j.getAll());
@@ -211,7 +211,8 @@ const Store = (() => {
     const saved = await getGarden();
     const garden = saved && { ...saved, photo: await toDataUrl(saved.photo) };
     const tasks = await getTasks();
-    const docs = (await Promise.all(Object.keys(SECTIONS).map(getDoc))).filter(Boolean);
+    const docs = (await Promise.all(Object.keys(SECTIONS).map(getDoc))).filter(Boolean)
+      .map((d) => (d.id === 'weather' ? Weather.forBackup(d) : d)); // leaves your location out
     const settings = { frost: Guide.frost(), fallFrost: Guide.fallFrost(), me: Today.me() };
     return new Blob([JSON.stringify({ app: 'seed-catalog', version: 1, savedAt: new Date().toISOString(), seeds, photos, journal, garden, tasks, docs, settings })],
       { type: 'application/json' });
@@ -291,7 +292,9 @@ const Store = (() => {
     const monthDay = (v) => (/^\d\d-\d\d$/.test(v || '') ? v : null);
     const me = { name: text(data.settings?.me?.name), place: text(data.settings?.me?.place) };
     const docs = (Array.isArray(data.docs) ? data.docs : []).filter((d) => d && Object.hasOwn(SECTIONS, d.id))
-      .map((d) => ({ ...SECTIONS[d.id]().clean(d), id: d.id }));
+      .map((d) => ({ ...SECTIONS[d.id]().clean(d), id: d.id }))
+      // An empty or damaged section must not wipe the good one on this phone.
+      .filter((d) => JSON.stringify(d) !== JSON.stringify({ ...SECTIONS[d.id]().clean(null), id: d.id }));
     return { docs, seeds, photos, journal, garden: readGarden(data.garden), tasks: readTasks(data.tasks), me, frost: monthDay(data.settings?.frost), fallFrost: monthDay(data.settings?.fallFrost) };
   }
 
@@ -311,11 +314,12 @@ const Store = (() => {
       for (const [year, list] of Object.entries(garden?.started || {})) started[year] = { ...started[year], ...list };
       garden = { ...map, started };
     }
+    const sky = await getDoc('weather');
     return write((s, p, g, j) => {
       old.forEach((x) => p.delete(x.id));
       journal.forEach((x) => j.put(x));
       if (garden) g.put(garden);
-      docs.forEach((d) => g.put(d));
+      docs.forEach((d) => g.put(d.id === 'weather' ? Weather.forRestore(d, sky) : d));
       g.put({ id: 'tasks', done: { ...now.done, ...tasks.done }, own: [...now.own.filter((o) => !ids.has(o.id)), ...tasks.own] });
       seeds.forEach((x) => s.put(x));
       photos.forEach((x) => p.put(x));

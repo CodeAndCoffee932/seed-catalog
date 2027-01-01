@@ -1,5 +1,5 @@
 /* Shown on the Backup screen. Keep it the same as the number in sw.js. */
-const VERSION = 14;
+const VERSION = 15;
 
 /* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 
@@ -230,7 +230,12 @@ const fileButton = (label, props, onFiles) => {
 };
 
 const field = (label, control, hint) => h('label', { className: 'field' }, h('span', {}, label), control, hint && h('small', {}, hint));
-const textBox = (value, props = {}) => h('input', { type: 'text', autocomplete: 'off', ...props, value: String(value ?? '') });
+function textBox(value, props = {}) {
+  const el = h('input', { type: 'text', autocomplete: 'off', ...props, value: String(value ?? '') });
+  // Safari keeps calling a form unfinished after an optional date is cleared. Changing `required` makes it look again.
+  if (el.type === 'date') ['input', 'change'].forEach((e) => el.addEventListener(e, () => { if (!el.value) { const { required } = el; el.required = !required; el.required = required; } }));
+  return el;
+}
 
 /* Photos inside a form: take, choose, preview and remove. */
 function photoPicker(start, save, onChange, onPhoto = () => {}) {
@@ -300,7 +305,19 @@ function showScan() {
   });
 }
 
+/* Opens the plant or tray on a printed tag (tags.js). */
+async function openTag({ seedId, trayId }) {
+  if (trayId && Care.clean(await Store.getDoc('care')).trays.some((t) => t.id === trayId)) { await Care.showTray(trayId); return; }
+  if (seeds.some((s) => s.id === seedId)) { await showSeed(seedId); return; }
+  openSheet('Plant tag', [
+    h('p', {}, 'This tag is for a plant or tray that is not on this phone. It may have been deleted.'),
+    h('button', { type: 'button', className: 'second wide', onclick: showScan }, 'Scan another'),
+  ]);
+}
+
 function handleCode(code, photo = null) {
+  const tag = Tags.read(code);
+  if (tag) { openTag(tag).catch(fail('That tag could not be opened. Try again.')); return; }
   const matches = code ? seeds.filter((s) => s.barcode === code) : [];
   if (!matches.length) {
     showForm(null, code, photo);
@@ -470,7 +487,18 @@ function startPart(s) {
 
 /* ---------- Planting plan and companions ---------- */
 const shortDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-const dates = (j) => `${shortDay(j.from)} to ${shortDay(j.to)}`;
+// The year is added when it isn't the season being planned: fall garlic is dug the next summer.
+const dates = (j) => `${shortDay(j.from)} to ${shortDay(j.to)}${j.from.getFullYear() === Guide.season() ? '' : `, ${j.to.getFullYear()}`}`;
+/* When to start picking. Garlic goes by the calendar, not by days: Maryland Extension says around July 1. */
+function pickDates(seed, from, to) {
+  const days = harvestDays(seed);
+  if (!days) return null;
+  if (Plants.find(seed)?.name === 'Garlic' && !seed.days) {
+    const year = from.getFullYear() + (from.getMonth() > 6 ? 1 : 0);
+    return { from: new Date(year, 5, 20), to: new Date(year, 6, 15), note: 'Dig when about half the leaves are brown.' };
+  }
+  return { from: addDays(from, days), to: addDays(to, days + 14) };
+}
 
 /* Days to harvest or bloom: the packet's number, or the usual one. */
 const harvestDays = (s) => s.days || Plants.find(s)?.days || (Planner.familyOf(s.type) && Planner.CROPS[s.type].days) || null;
@@ -543,6 +571,8 @@ function yearJobs(year) {
     const places = Garden.placesFor(seed.id, year);
     const where = (round) => places.filter((p) => p.entry.round === round).map((p) => p.bed.name).join(' and ');
     const first = Guide.jobs(seed, year).map((j) => ({ ...j, where: j.k === 'out' ? where(1) : '' }));
+    // Sown outside in a winter jug, so there is no need to start it indoors too.
+    if (Today.doneOn(seed.id, year, 'jug') && !Today.doneOn(seed.id, year, 'inside')) first.splice(0, first.length, ...first.filter((j) => j.k !== 'inside'));
     const inside = first.find((j) => j.k === 'inside');
     const out = first.find((j) => j.k === 'out');
     const began = inside && Today.doneOn(seed.id, year, 'inside');
@@ -557,13 +587,13 @@ function yearJobs(year) {
     const days = harvestDays(seed);
     if (out && days) {
       const planted = Today.doneOn(seed.id, year, 'out');
-      first.push({ k: 'pick', job: categoryOf(seed) === 'Flower' ? 'Should bloom, about' : 'Start picking, about', from: addDays(planted || out.from, days), to: addDays(planted || out.to, days + 14), where: where(1) });
+      first.push({ k: 'pick', job: categoryOf(seed) === 'Flower' ? 'Should bloom, about' : 'Start picking, about', ...pickDates(seed, planted || out.from, planted || out.to), where: where(1) });
     }
     const spots = places.filter((p) => p.entry.round === 2);
     const again = Guide.second(seed, year).flatMap((j) => (j.k !== 'out2' || !spots.length ? [{ ...j, where: '' }]
       // The bed has to be free first, so use the dates worked out for that bed.
       : spots.map((p) => ({ ...j, bedId: p.bed.id, from: new Date(p.entry.from), to: new Date(p.entry.to), where: `${p.bed.name}, after ${p.entry.after}` }))));
-    return [...first, ...again].map((j) => ({ ...j, seed, year }));
+    return [...first, ...again, ...Chores.extra(seed, year, [...first, ...again], places)].map((j) => ({ ...j, seed, year }));
   }).sort((a, b) => a.from - b.from || a.seed.name.localeCompare(b.seed.name));
 }
 
@@ -979,7 +1009,7 @@ function showBackup() {
   const area = h('div', {});
   const since = daysSinceBackup();
   const last = h('p', { className: 'hint' }, since === null ? 'No backup made yet.' : since === 0 ? 'Last backup: today.' : `Last backup: ${since} ${since === 1 ? 'day' : 'days'} ago.`);
-  const make = h('button', { type: 'button', className: 'wide', disabled: !seeds.length, onclick: async () => {
+  const make = h('button', { type: 'button', className: 'wide', onclick: async () => {
     make.disabled = true;
     try {
       offerFile(area, await Store.backup(), `seed-backup-${today}.json`, () => {
@@ -992,14 +1022,14 @@ function showBackup() {
   } }, 'Make a backup');
 
   openSheet('Backup', [
-    h('p', {}, 'Your seeds, photos, journal, garden map, kitchen and care records are saved only on this phone. A backup file holds all of them, so keep it somewhere else, like iCloud Drive or email.'),
+    h('p', {}, 'Your seeds, photos, journal, garden map and all your other records are saved only on this phone. A backup file holds all of them, so keep it somewhere else, like iCloud Drive or email.'),
     last, make, area,
     h('h3', {}, 'Bring back a backup'),
-    h('p', {}, 'Seeds, the garden map, and kitchen and care records in the file replace the ones here. Other seeds stay as they are.'),
+    h('p', {}, 'Seeds, the garden map and your other records in the file replace the ones here. Anything you added to those records since that backup is lost. Seeds that aren’t in the file stay as they are.'),
     fileButton('Choose backup file', { accept: '.json,application/json' }, async ([file]) => {
       try {
         const data = Store.readBackup(await file.text());
-        if (!(await ask(`Restore ${data.seeds.length} seeds?`, `Any of these seeds already on this phone will be replaced by the backup copy.${data.garden ? ' So will your garden map.' : ''}`, 'Restore'))) return;
+        if (!(await ask(`Restore ${data.seeds.length} seeds?`, `Any of these seeds already on this phone will be replaced by the backup copy.${data.garden ? ' So will your garden map.' : ''}${data.docs.length ? ' Your other records, like kitchen, selling and family, go back to how they were in the backup. Anything added since then is lost.' : ''}`, 'Restore'))) return;
         await Store.restore(data);
         if (data.frost) Guide.setFrost(data.frost);
         if (data.fallFrost) Guide.setFallFrost(data.fallFrost);
@@ -1028,11 +1058,28 @@ function showBackup() {
 function showMore() {
   const go = (label, about, open) => h('li', {}, h('button', { type: 'button', className: 'card', onclick: open },
     h('span', { className: 'words' }, h('strong', {}, label), h('span', { className: 'sub' }, about))));
-  openSheet('More', h('ul', { className: 'cards' },
-    go('Kitchen', 'Harvests, goals, how much to grow, and your pantry', () => Kitchen.show()),
-    go('Garden care', 'Soil and bed records, seed trays, tools and compost', () => Care.show()),
-    go('Library', 'Herbs, saving seed, and printable planner pages', () => Library.show()),
-    go('Backup', 'Keep a spare copy, or make a spreadsheet', showBackup)));
+  const group = (title, ...items) => [h('h3', {}, title), h('ul', { className: 'cards' }, items)];
+  openSheet('More', [
+    ...group('In the garden',
+      go('Ask a question', 'Answers from your own records', () => Ask.show()),
+      go('Weather', 'Frost, heat and rain where you garden', () => Weather.show()),
+      go('Month by month', 'What each bed holds through the year', () => Months.show()),
+      go('Garden doctor', 'Work out what is wrong with a plant', () => Doctor.show()),
+      go('Garden care', 'Soil and bed records, seed trays, tools and compost', () => Care.show()),
+      go('Trees, water and greenhouse', 'Fruit trees, watering zones, greenhouse and new beds', () => Grounds.show())),
+    ...group('Food and selling',
+      go('Kitchen', 'Harvests, goals, how much to grow, and your pantry', () => Kitchen.show()),
+      go('Preserving', 'Safe canning, drying and freezing, batches and meal ideas', () => Preserve.show()),
+      go('Selling', 'Costs, products, batches, orders and profit', () => Market.show())),
+    ...group('Family and records',
+      go('Family', 'Children’s gardens, household jobs and vacation care', () => Family.show()),
+      go('Photo album', 'Your photos by plant, bed and year', () => Months.photos()),
+      go('Year report', 'How each year went and what to change', () => Report.show())),
+    ...group('Look up, print and save',
+      go('Library', 'Herbs, saving seed, and printable planner pages', () => Library.show()),
+      go('Plant tags', 'Print tags you can scan', () => Tags.show()),
+      go('Backup', 'Keep a spare copy, or make a spreadsheet', showBackup)),
+  ]);
 }
 
 /* ---------- Start ---------- */

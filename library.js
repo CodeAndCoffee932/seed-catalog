@@ -409,9 +409,10 @@ const Library = (() => {
 
   /* Puts the pages in the document, prints, and tidies up. Resolves to false when
      nothing seemed to open, which is what some iPhone Home Screen apps do. */
-  async function printNow(year) {
+  const printNow = async (year) => print(await makePrintout(year));
+  /* `pages` is a .printout element holding one section for each sheet of paper. */
+  async function print(pages) {
     clearPrintout();
-    const pages = await makePrintout(year);
     document.body.append(pages);
     let opened = false;
     const before = () => { opened = true; };
@@ -428,6 +429,21 @@ const Library = (() => {
     return opened;
   }
 
+  const printHelp = () => [h('p', { className: 'notice' }, 'The print screen did not open. Home Screen apps on iPhone sometimes can’t print.'),
+    h('p', {}, 'Open this app’s page in Safari and print from there. Safari keeps its own copy of your records, so bring in a backup there first.')];
+
+  /* A print button for other screens. `make` gives the sections to print. */
+  function printButton(label, make, style = () => look) {
+    const help = h('div', { role: 'status' });
+    const go = button(label, async () => {
+      go.disabled = true;
+      help.replaceChildren();
+      try { if (!(await print(h('div', { className: `printout ${style()}` }, await make())))) help.replaceChildren(...printHelp()); } catch (err) { clearPrintout(); fail('The pages could not be made. Try again.')(err); }
+      go.disabled = false;
+    });
+    return h('div', {}, go, help);
+  }
+
   function showPrint() {
     const season = Guide.season();
     const year = h('select', {}, [season, season + 1].map((y) => h('option', { value: y }, String(y))));
@@ -439,8 +455,7 @@ const Library = (() => {
       },
     }, label)));
     const help = h('div', { role: 'status' });
-    const noPrint = () => help.replaceChildren(h('p', { className: 'notice' }, 'The print screen did not open. Home Screen apps on iPhone sometimes can’t print.'),
-      h('p', {}, 'Open this app’s page in Safari and print from there. Safari keeps its own copy of your seeds, so bring in a backup there first.'),
+    const noPrint = () => help.replaceChildren(...printHelp(),
       h('p', {}, 'Or tap More, Backup, then Make a spreadsheet, and print the seed list from Numbers or Excel.'));
     const go = button('Print', async () => {
       if (!chosen.size) { toast('Choose at least one page first.'); return; }
@@ -459,5 +474,5 @@ const Library = (() => {
     ], backTo(show));
   }
 
-  return { show, showHerbs, showSaving, showPrint, savingFor, herbFor };
+  return { HERBS, isHerb, show, showHerbs, showSaving, showPrint, printButton, savingFor, herbFor };
 })();

@@ -494,5 +494,5 @@ const Care = (() => {
     ].sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  return { show, showBedRecord, clean, due };
+  return { show, showBedRecord, showTray, clean, due };
 })();

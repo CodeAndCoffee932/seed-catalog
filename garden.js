@@ -135,6 +135,7 @@ const Garden = (() => {
         cropList(b, plan[b.id] || []),
       ]) : []),
       ...(planned ? startList(year) : []),
+      planned && h('button', { type: 'button', className: 'second wide', onclick: () => Months.show(year) }, 'See it month by month'),
       ...(left.length ? [h('h3', {}, 'No room this year'), h('ul', { className: 'pairs' }, left.map((l) => h('li', {},
         h('strong', {}, l.name), h('span', { className: 'why' }, l.why))))] : []),
       ...(planned ? rotationTable(year, growing) : []),

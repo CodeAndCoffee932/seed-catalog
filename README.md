@@ -13,6 +13,15 @@ A free seed and garden app for iPhone. It runs from the Home Screen, with no App
 - **Kitchen**: harvest log, yearly goals, how much to grow for a number of jars, and a pantry.
 - **Garden care**: soil and bed records, seed trays, tools and compost.
 - **Library**: herbs, seed saving and printable planner pages.
+- **Ask a question**: answers from your own records and the guides in the app. It isn't an AI chat.
+- **Month by month**: what each bed looks like through the year, and a photo album.
+- **Garden doctor**: answer a few questions about a sick plant, compare, and keep notes on what worked.
+- **Preserving**: canning, freezing, drying and fermenting guides, tested times for your elevation, and a batch log.
+- **Trees, water and more**: fruit trees and berries, watering amounts, greenhouse, new beds and native plants.
+- **Selling**: products, batches, orders, costs and labels.
+- **Family**: jobs for each person, a page for each child, safety, and a care sheet for when you're away.
+- **Weather**: off until you turn it on. Frost warnings and rain from the National Weather Service.
+- **Plant tags** to print and scan, and a **Year report**.
 - **Planting guide** on every seed: category, frost hardiness, when and how deep to plant, spacing and more, from the packet or from growing guides.
 - **Calendar** for starting seeds, planting out and second sowings, counted from your average frosts.
 - **Packet reader**: a photo of the packet fills in the name, type, brand, days, germination, year and barcode it can read.
@@ -25,6 +34,8 @@ A free seed and garden app for iPhone. It runs from the Home Screen, with no App
 ## Good to know
 
 - A barcode holds only a number, so the app can't look up the variety name by itself.
+- If you turn on Weather, your location is rounded and sent to the National Weather Service. It is never in a backup.
+- Canning times come from the National Center for Home Food Preservation and the USDA guide. Always open the tested recipe too.
 - Seeds and photos are saved only on that phone. Use **Backup** (under More) often, and keep the file somewhere else.
 - The "Old" flag uses typical seed life by type. Change the numbers in `SEED_LIFE` at the top of `app.js`.
 
@@ -44,7 +55,7 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 
 ## Changing the app
 
-When any file changes, raise the number in `sw.js` (`seed-catalog-v14`) and `VERSION` in `app.js` together. Phones then offer the update.
+When any file changes, raise the number in `sw.js` (`seed-catalog-v15`) and `VERSION` in `app.js` together. Phones then offer the update.
 
 If a phone is stuck on an old copy, open `fresh.html` at the app's address in Safari. It clears the old app files, never the seeds. Give the icon and `app.webmanifest` new file names when they change, because phones hold on to the old ones.
 
@@ -52,7 +63,7 @@ The app was first called Seed Catalog. The storage, backup and web address names
 
 ## Files
 
-`app.js` screens · `plants.js` facts for each plant · `guide.js` planting times and companions · `planner.js` bed planning · `garden.js` garden map · `today.js` jobs and shopping list · `kitchen.js` harvests and pantry · `care.js` soil, trays and tools · `library.js` herbs, seed saving and printing · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
+`app.js` screens · `plants.js` facts for each plant · `guide.js` planting times and companions · `planner.js` bed planning · `garden.js` garden map · `today.js` jobs and shopping list · `kitchen.js` harvests and pantry · `care.js` soil, trays and tools · `ask.js` questions · `months.js` month view and album · `doctor.js` plant problems · `preserve.js` canning and batches · `grounds.js` trees, water and native plants · `market.js` selling · `family.js` family and safety · `weather.js` forecast · `tags.js` plant tags · `report.js` year report · `chores.js` extra jobs · `library.js` herbs, seed saving and printing · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
 `vendor/zxing` the barcode reader
 
 ## Credits

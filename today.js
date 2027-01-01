@@ -38,10 +38,12 @@ const Today = (() => {
   /* Sorts every job into now, missed and coming soon. */
   function sort() {
     const today = midnight();
-    const soon = new Date(today.getTime() + 21 * DAY);
-    const old = new Date(today.getTime() - 30 * DAY);
-    const years = [...new Set([today.getFullYear(), Guide.season()])]; // in fall, both this year and next
-    const jobs = years.flatMap((y) => yearJobs(y));
+    const soon = addDays(today, 21);
+    const old = addDays(today, -30);
+    const year = today.getFullYear();
+    const years = [...new Set([year - 1, year, Guide.season()])]; // in fall, both this year and next
+    // From last year, only what was planted and carries over: garlic is picked the summer after.
+    const jobs = years.flatMap((y) => yearJobs(y).filter((j) => y >= year || (j.to.getFullYear() >= year && doneOn(j.seed.id, y, 'out'))));
     const now = jobs.filter((j) => j.from <= today && j.to >= today).sort((a, b) => a.to - b.to);
     const missed = jobs.filter((j) => j.to < today && j.to >= old && !markOf(j) && /^(?:inside|out)/.test(j.k)
       // Starting indoors no longer matters once the plant is in the ground.
@@ -127,13 +129,16 @@ const Today = (() => {
     const today = midnight();
     const year = today.getFullYear();
     const { now, missed, next } = sort();
-    let beds = 0; let pounds = 0; let reminders = []; let useFirst = [];
-    try {
-      beds = ((await Store.getGarden())?.beds || []).filter((b) => b.kind === 'bed').length;
-      pounds = await Kitchen.seasonPounds(year);
-      reminders = await Care.due(today);
-      useFirst = await Kitchen.useSoon(30);
-    } catch (err) { fail('Some of your garden records could not be opened.')(err); }
+    let beds = 0; let pounds = 0; let reminders = []; let useFirst = []; let saved = null; let sky = null;
+    // One section that can't be read must not hide the rest.
+    let failed = null;
+    const part = async (work, other) => { try { return await work(); } catch (err) { failed = err; return other; } };
+    beds = await part(async () => ((await Store.getGarden())?.beds || []).filter((b) => b.kind === 'bed').length, 0);
+    pounds = await part(() => Kitchen.seasonPounds(year), 0);
+    reminders = (await Promise.all([Care, Market, Family, Grounds, Doctor, Preserve, Weather, Report].map((x) => part(() => x.due(today), [])))).flat();
+    useFirst = await part(() => Kitchen.useSoon(30), []);
+    saved = await part(() => Report.savings(year), null);
+    sky = await part(() => Weather.summary(), null);
     const open = now.filter((j) => !markOf(j)).length + ownDue().length;
     const mine = [...tasks.own].filter((o) => !o.done || o.done === iso(today)).sort((a, b) => a.date.localeCompare(b.date));
     const hour = new Date().getHours();
@@ -145,8 +150,10 @@ const Today = (() => {
     openSheet(place || 'Today', [
       h('p', { className: 'hello' }, `${hello}${name ? `, ${name}` : ''}!`),
       h('p', { className: 'hint' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })),
+      sky && h('button', { type: 'button', className: 'card', onclick: () => Weather.show() }, h('span', { className: 'words' }, h('strong', {}, sky.line), sky.advice && h('span', { className: 'sub' }, sky.advice))),
       h('div', { className: 'facts' }, fact(seeds.filter((s) => !s.wish).length, 'seed varieties'), fact(beds, beds === 1 ? 'garden bed' : 'garden beds'),
-        fact(Math.round(pounds * 10) / 10, `pounds picked in ${year}`), fact(open, open === 1 ? 'job to do' : 'jobs to do')),
+        fact(Math.round(pounds * 10) / 10, `pounds picked in ${year}`), fact(open, open === 1 ? 'job to do' : 'jobs to do'),
+        saved !== null && fact(`$${Math.round(saved).toLocaleString('en-US')}`, 'saved at the store, about')),
       h('h3', {}, 'To do now'),
       now.length + mine.length > 0 ? h('ul', { className: 'pairs' }, mine.map(ownRow), now.map((j) => jobRow(j, last(j))))
         : h('p', { className: 'hint' }, 'Nothing is due today.'),
@@ -162,6 +169,7 @@ const Today = (() => {
       h('h3', {}, 'Shopping list'), ...shopping(),
       aboutYou(),
     ]);
+    if (failed) fail('Some of your garden records could not be opened.')(failed);
     sheet.scrollTop = at;
     draw();
   }

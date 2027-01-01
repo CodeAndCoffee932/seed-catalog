@@ -95,6 +95,7 @@ input[type="checkbox"] { width: 26px; height: 26px; min-height: 0; flex: none; m
 .pairs .job { flex-wrap: nowrap; align-items: flex-start; gap: 12px; }
 .job input { margin-top: 9px; }
 .job > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; overflow-wrap: anywhere; }
+progress { accent-color: var(--willow); }
 details { margin-top: 18px; }
 summary { min-height: 44px; display: list-item; align-content: center; font: 600 1.12rem var(--head); color: var(--willow-dark); cursor: pointer; }
 
@@ -138,7 +139,7 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .pairs { list-style: none; margin: 8px 0; padding: 0; }
 .pairs li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .pairs strong, .link { font: 700 1.12rem/1.25 var(--head); }
-.link { padding: 0; min-height: 44px; text-align: left; justify-content: flex-start; }
+.link { overflow-wrap: anywhere; padding: 0; min-height: 44px; text-align: left; justify-content: flex-start; }
 .why, .have { flex-basis: 100%; }
 .why, .proof { color: var(--muted); font-size: .94rem; }
 .proof { font-style: italic; }
@@ -226,6 +227,8 @@ button.tag::after { content: ""; position: absolute; inset: -8px; }
   .printout .jobs { table-layout: fixed; }
   .printout .jobs th:nth-child(1) { width: 9%; }
   .printout .jobs th:nth-child(2) { width: 24%; }
+  .printout .tags { display: flex; flex-wrap: wrap; align-content: flex-start; gap: .1in; }
+  .printout .tags svg { display: block; flex: none; }
   .printout .tick { display: inline-block; width: 11pt; height: 11pt; border: 1.2pt solid #000; }
   .printout.color h1, .printout.color h3 { color: var(--willow); }
   .printout.color th { background: var(--willow); color: #fff; }
@@ -237,3 +240,4 @@ button.tag::after { content: ""; position: absolute; inset: -8px; }
   .printout.farmhouse th { border-bottom: 1.5pt solid #000; font-variant: small-caps; }
   .printout.farmhouse td { border-color: #000; border-bottom-style: dotted; }
 }
+[role="status"] > .notice:first-child { margin-top: 12px; }

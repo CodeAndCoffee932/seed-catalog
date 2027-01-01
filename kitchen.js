@@ -491,5 +491,27 @@ const Kitchen = (() => {
     })), back(previous, () => dirty));
   }
 
-  return { show: () => show(), clean, seasonPounds, useSoon };
+  /* ---------- For the other sections ---------- */
+  /* Puts a finished batch on the pantry shelf. */
+  async function addItem(x) {
+    const item = { id: crypto.randomUUID(), ...x };
+    if (!clean({ pantry: [item] }).pantry.length) throw new Error('That pantry item needs a name.');
+    await change((d) => { d.pantry = [...d.pantry, item]; });
+    return item.id;
+  }
+  /* How many plants for some jars, using your own numbers where you changed them. */
+  async function plantsFor(key, jars) {
+    const p = Object.hasOwn(JARS, key) ? JARS[key] : null;
+    if (!p || !(jars > 0)) return null;
+    const { calc } = await load();
+    const parts = Object.entries(p.lb).map(([type, usual]) => {
+      const r = grow(jars, calc.lb[`${key} ${type}`] || usual, calc.each[type] || YIELD[type].each, SPROUT);
+      return `${type}: about ${r.plants.toLocaleString('en-US')} ${r.plants === 1 ? 'plant' : 'plants'} (${many(r.pounds, 'pounds')})`;
+    });
+    return { text: `For ${many(jars, `${p.jar}s`)} of ${p.name.toLowerCase()}: ${parts.join(', ')}. That includes 20% extra.` };
+  }
+  /* Pounds picked of each crop in a year, journal harvests included: { Tomato: 42 }. */
+  const poundsByType = async (year) => Object.fromEntries((await totals(await load(), year)).filter((r) => r.pounds > 0).map((r) => [r.type, r.pounds]));
+
+  return { show: () => show(), clean, seasonPounds, useSoon, addItem, plantsFor, poundsByType };
 })();
