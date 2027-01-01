@@ -13,6 +13,7 @@ A free seed inventory app for iPhone. It runs from the Home Screen, with no App 
 - **Kitchen**: harvest log, yearly goals, how much to grow for a number of jars, and a pantry.
 - **Garden care**: soil and bed records, seed trays, tools and compost.
 - **Library**: herbs, seed saving and printable planner pages.
+- **Planting guide** on every seed: category, frost hardiness, when and how deep to plant, spacing and more, from the packet or from growing guides.
 - **Calendar** for starting seeds, planting out and second sowings, counted from your average frosts.
 - **Packet reader**: a photo of the packet fills in the name, type, brand, days, germination, year and barcode it can read.
 - **Example photos** of the grown plant and harvest for each vegetable.
@@ -43,11 +44,11 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 
 ## Changing the app
 
-When any file changes, raise the number in `sw.js` (`seed-catalog-v8`) and `VERSION` in `app.js` together. Phones then offer the update.
+When any file changes, raise the number in `sw.js` (`seed-catalog-v9`) and `VERSION` in `app.js` together. Phones then offer the update.
 
 ## Files
 
-`app.js` screens · `guide.js` planting times and companions · `planner.js` bed planning · `garden.js` garden map · `today.js` jobs and shopping list · `kitchen.js` harvests and pantry · `care.js` soil, trays and tools · `library.js` herbs, seed saving and printing · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
+`app.js` screens · `plants.js` facts for each plant · `guide.js` planting times and companions · `planner.js` bed planning · `garden.js` garden map · `today.js` jobs and shopping list · `kitchen.js` harvests and pantry · `care.js` soil, trays and tools · `library.js` herbs, seed saving and printing · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
 `vendor/zxing` the barcode reader
 
 ## Credits

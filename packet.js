@@ -178,8 +178,18 @@ const Packet = (() => {
     const lot = /\blot\b\s*(?:no\.?|number|#)?\s*[:#.]?\s*([A-Z0-9][A-Z0-9-]{2,14})\b/i.exec(text);
     const count = /(?:^|[^\d.,])(\d{1,2},\d{3}|\d{1,5})\s*(?:\+\s*)?seeds\b(?!\s*(?:per|every|each|\d|in\b|apart|deep))/im.exec(text);
     const price = /\$\s?(\d{1,2}\.\d{2})\b/.exec(text);
+    const flat = text.replace(/\s*\n\s*/g, ' ').split(/(?<=[.;!])\s+/).filter((s) => s.length < 170);
+    const when = flat.filter((s) => /\b(?:sow|start|plant|seed)\w*\b/i.test(s) && /\bfrost\b|\bweeks?\b|\bspring\b|\bsummer\b|\bin fall\b|\bautumn\b/i.test(s)).slice(0, 2).join(' ');
+    const care = flat.find((s) => /well[- ]drain|moist|water (?:regular|deep|week)|(?:rich|fertile|sandy|loamy) soil/i.test(s)) || '';
+    const resist = /resist(?:ant|ance|s)\b(?: to)?\s*:?\s*([^\n.;]{3,70})/i.exec(text);
+    const indoors = /(?:start|sow|plant)\w*(?: seeds?)? (?:indoors|inside)\b|\bindoors:? \d/i.test(text);
+    const outdoors = /direct(?:ly)?[- ](?:sow|seed)|(?:sow|plant)\w*(?: seeds?)? (?:outdoors|outside|directly)\b/i.test(text);
     const inside = /\bindeterminate\b/i.test(text); const bush = /(?:^|[^a-z])determinate\b/i.test(text);
     return {
+      hardy: has(/half[- ]hardy|light frost/i) ? 'Yes, light frost' : has(/frost[- ](?:tender|sensitive)|tender annual|(?:killed|damaged) by frost/i) ? 'No'
+        : has(/\bhardy (?:annual|perennial|biennial)|frost[- ](?:hardy|tolerant|resistant)|(?:tolerates?|withstands?) .{0,12}frost/i) ? 'Yes' : '',
+      start: indoors && outdoors ? 'Either one' : indoors ? 'Start indoors' : outdoors ? 'Sow outside' : '',
+      when, care, resist: resist ? resist[1].trim() : '',
       sprout: sprout && Number(sprout[1]) ? `${sprout[1]}${sprout[2] ? ` to ${sprout[2]}` : ''}` : '',
       temp: temp && Number(temp[1]) >= 35 && Number(temp[2]) <= 105 && Number(temp[1]) < Number(temp[2]) ? `${temp[1]} to ${temp[2]}°F` : '',
       depth: find(`depth${near}${span}`, `${span}\\s*deep`),

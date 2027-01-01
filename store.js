@@ -6,9 +6,13 @@ const Store = (() => {
   /* The extra facts a seed can have. The form, seed page, backup and spreadsheet
      all use this list, so a new line here shows up in every one of them. */
   const DETAILS = {
+    category: { label: 'Category', pick: ['Vegetable', 'Fruit', 'Herb', 'Flower'], main: true },
+    hardy: { label: 'Frost hardy?', pick: ['Yes', 'Yes, light frost', 'No'], main: true },
+    start: { label: 'Where to start it', pick: ['Start indoors', 'Sow outside', 'Either one'], main: true },
+    when: { label: 'When to sow, from the packet', hint: 'After the last frost', main: true },
     sprout: { label: 'Days to sprout', hint: '7 to 14' },
     temp: { label: 'Soil temperature to sprout', hint: '70 to 85°F' },
-    depth: { label: 'Planting depth', hint: '1/4 inch' },
+    depth: { label: 'Planting depth', hint: '1/4 inch', main: true },
     space: { label: 'Space between plants', hint: '24 inches' },
     rows: { label: 'Space between rows', hint: '36 inches' },
     height: { label: 'Full-grown height', hint: '5 feet' },
@@ -18,6 +22,7 @@ const Store = (() => {
     treat: { label: 'Before planting', pick: ['Soak', 'Cold stratify (chill)', 'Scarify (nick or sand)'] },
     care: { label: 'Soil and water' },
     resist: { label: 'Disease resistance' },
+    source: { label: 'Where it came from', pick: ['Bought', 'Saved from my garden', 'Gift or swap'] },
     lot: { label: 'Lot number' },
     count: { label: 'Seeds in a packet', type: 'number', step: '1' },
     price: { label: 'Price paid ($)', type: 'number', step: '0.01' },

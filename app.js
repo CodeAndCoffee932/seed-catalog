@@ -1,5 +1,5 @@
 /* Shown on the Backup screen. Keep it the same as the number in sw.js. */
-const VERSION = 8;
+const VERSION = 9;
 
 /* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 
@@ -13,6 +13,10 @@ const SEED_LIFE = {
 const UNITS = ['packets', 'seeds', 'grams', 'ounces', 'pounds', 'jars'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FILTERS = { all: 'All', sow: 'Sow this month', low: 'Low', old: 'Old', wish: 'Wish list' };
+
+/* What you chose, or the usual answer for that plant. */
+const categoryOf = (s) => s.category || Plants.find(s)?.category || (s.type === 'Herb' || s.type === 'Flower' ? s.type : '');
+const GROUPS = { Vegetable: 'Vegetables', Fruit: 'Fruit', Herb: 'Herbs', Flower: 'Flowers' };
 
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet');
@@ -60,7 +64,7 @@ function sowNow(s) {
   if (s.months.length) return s.months.includes(now.getMonth() + 1);
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
   const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  return [...Guide.jobs(s.type), ...Guide.second(s)].some((j) => j.sow && j.from < next && j.to >= first);
+  return [...Guide.jobs(s), ...Guide.second(s)].some((j) => j.sow && j.from < next && j.to >= first);
 }
 const amount = (s) => `${s.qty} ${s.qty === 1 && s.unit.endsWith('s') ? s.unit.slice(0, -1) : s.unit}`;
 const TESTS = { all: (s) => !s.wish, sow: (s) => !s.wish && sowNow(s), low: isLow, old: (s) => !s.wish && isOld(s), wish: (s) => s.wish === true };
@@ -94,20 +98,24 @@ function card(s, open = () => showSeed(s.id)) {
 
 function draw() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = Object.keys(GROUPS).filter((g) => seeds.some((s) => !s.wish && categoryOf(s) === g));
+  const labels = { ...FILTERS, ...(groups.length > 1 ? Object.fromEntries(groups.map((g) => [g, GROUPS[g]])) : {}) };
+  if (!labels[filter]) filter = 'all';
+  const passes = (key) => TESTS[key] || ((s) => !s.wish && categoryOf(s) === key);
   const shown = seeds
-    .filter(TESTS[filter])
+    .filter(passes(filter))
     .filter((s) => {
-      const hay = [s.name, s.type, s.brand, s.place, s.barcode, s.notes, s.year].join(' ').toLowerCase();
+      const hay = [s.name, s.type, categoryOf(s), s.brand, s.place, s.barcode, s.notes, s.year].join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const owned = seeds.filter((s) => !s.wish).length;
   $('summary').textContent = owned ? `${owned} ${owned === 1 ? 'variety' : 'varieties'} saved` : '';
-  $('filters').replaceChildren(...Object.entries(FILTERS).map(([key, label]) => h('button', {
+  $('filters').replaceChildren(...Object.entries(labels).map(([key, label]) => h('button', {
     type: 'button', className: 'chip', 'aria-pressed': String(filter === key),
     onclick: () => { filter = key; draw(); },
-  }, `${label} ${seeds.filter(TESTS[key]).length}`)));
+  }, `${label} ${seeds.filter(passes(key)).length}`)));
 
   $('list').replaceChildren(...shown.map((s) => card(s)));
   if (!shown.length) {
@@ -321,17 +329,19 @@ async function showSeed(id, scanned = false) {
     own.length > 0 && h('div', { className: 'photos' }, own.map((u, i) => h('img', { src: u, alt: `${s.name}, photo ${i + 1}` }))),
     h('div', { className: 'stepper' }, less, count, h('button', { type: 'button', className: 'step', 'aria-label': 'One more', onclick: () => change(1) }, '+')),
     mark,
+    glance(s),
+    h('h3', {}, 'About this seed'),
     h('dl', {}, ...[
       fact('Type', s.type), fact('Brand', s.brand), fact('Packed for', s.year && String(s.year)), fact('Seed life', life),
       fact('Stored in', s.place), fact('Sow in', s.months.map((m) => MONTHS[m - 1]).join(', ')),
-      fact('Germination', Number.isFinite(s.germ) && `${s.germ}%`), fact('Harvest', s.days && `About ${s.days} days`), fact('Barcode', s.barcode),
-      ...Object.entries(Store.DETAILS).filter(([key]) => key !== 'link').map(([key, d]) => fact(d.label.replace(' ($)', ''),
+      fact('Germination', Number.isFinite(s.germ) && `${s.germ}%`), fact('Days to harvest', s.days && `About ${s.days}`), fact('Barcode', s.barcode),
+      ...Object.entries(Store.DETAILS).filter(([key]) => key !== 'link' && !GLANCE.includes(key)).map(([key, d]) => fact(d.label.replace(' ($)', ''),
         key === 'price' ? s.price && `$${s.price.toFixed(2)}` : key === 'bought' ? s.bought && longDay(s.bought) : s[key] && String(s[key]))),
       fact('Notes', s.notes)].flat()),
     /^https?:\/\//i.test(s.link || '') && h('a', { className: 'button second wide', href: s.link, target: '_blank', rel: 'noopener' }, 'Open its web page'),
     h('button', { type: 'button', className: 'wide', onclick: () => showForm(s) }, 'Edit seed'),
     ...startPart(s),
-    ...journalPart(s, entries, link), ...exampleFor(s), ...scheduleFor(s), ...companionsFor(s), ...Library.savingFor(s), ...Library.herbFor(s),
+    ...journalPart(s, entries, link), ...exampleFor(s), ...companionsFor(s), ...Library.savingFor(s), ...Library.herbFor(s),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: () => showForm(null, s.barcode) }, 'Add a different seed'),
     scanned && h('button', { type: 'button', className: 'second wide', onclick: showScan }, 'Scan another'),
     h('button', { type: 'button', className: 'plain red wide', onclick: async () => {
@@ -379,14 +389,48 @@ function startPart(s) {
 const shortDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const dates = (j) => `${shortDay(j.from)} to ${shortDay(j.to)}`;
 
-function scheduleFor(s) {
-  const jobs = [...Guide.jobs(s.type), ...Guide.second(s)];
-  return [
-    h('h3', {}, `Planting schedule, ${Guide.season()}`),
-    jobs.length
-      ? h('dl', {}, jobs.flatMap((j) => [h('dt', {}, j.job), h('dd', {}, dates(j))]))
-      : h('p', { className: 'hint' }, `Timing varies for this type (${s.type}). Follow the packet.`),
-  ];
+/* Days to harvest or bloom: the packet's number, or the usual one. */
+const harvestDays = (s) => s.days || Plants.find(s)?.days || (Planner.familyOf(s.type) && Planner.CROPS[s.type].days) || null;
+
+function usualStart(s) {
+  const first = Guide.jobs({ ...s, start: '' });
+  if (!first.length) return '';
+  return first.length === 1 ? 'Sow outside' : first[1].either ? 'Either one' : 'Start indoors';
+}
+
+/* What you need to know to plant it. Anything the packet didn't say comes from
+   growing guides and gets a star. */
+const GLANCE = ['category', 'hardy', 'start', 'when', 'depth', 'space', 'rows', 'sprout', 'temp', 'height', 'sun', 'treat'];
+function glance(s) {
+  const plant = Plants.find(s);
+  const year = Guide.season();
+  const first = Guide.jobs(s, year);
+  const out = first.find((j) => j.k === 'out');
+  const days = harvestDays(s);
+  let stars = first.length > 0;
+  const star = (own, usual) => { if (own) return own; if (!usual) return ''; stars = true; return `${usual}\u00a0*`; };
+  const pair = (label, value) => (value ? [h('dt', {}, label), h('dd', {}, value)] : []);
+  const mine = s.months?.length ? s.months.map((m) => MONTHS[m - 1]).join(', ') : '';
+  const rows = [
+    pair('Category', star(s.category, categoryOf(s))),
+    pair('Frost hardy?', star(s.hardy, plant?.hardy)),
+    pair('Where to start it', star(s.start, usualStart(s))),
+    ...[...first, ...Guide.second(s, year)].map((j) => pair(j.job, `${dates(j)}\u00a0*`)),
+    pair('You chose to sow in', mine),
+    pair('Packet says', s.when),
+    pair('Planting depth', star(s.depth, plant?.depth)),
+    pair('Space between plants', star(s.space, plant?.space)),
+    pair('Space between rows', star(s.rows, plant?.rows)),
+    pair('Days to sprout', star(s.sprout, plant?.sprout)),
+    pair('Soil temperature to sprout', star(s.temp, plant?.temp)),
+    pair('Before planting', star(s.treat, plant?.treat)),
+    pair('Sunlight', star(s.sun, plant?.sun)),
+    pair('Full-grown height', star(s.height, plant?.height)),
+    pair(categoryOf(s) === 'Flower' ? 'Should bloom' : 'Should be ready', out && days ? `About ${shortDay(addDays(out.from, days))} to ${shortDay(addDays(out.to, days + 14))}\u00a0*` : ''),
+  ].filter(Boolean).flat();
+  return h('section', { className: 'glance' }, h('h3', {}, `Planting guide, ${year}`),
+    rows.length ? h('dl', {}, rows) : h('p', { className: 'hint' }, 'No guide for this one yet. Follow the packet.'),
+    stars && h('p', { className: 'hint' }, '* From growing guides and your frost dates. If the packet says something different, go by the packet.'));
 }
 
 function companionsFor(s) {
@@ -415,7 +459,7 @@ function yearJobs(year) {
   return seeds.filter((s) => s.qty > 0 || Today.begun(s.id, year)).flatMap((seed) => {
     const places = Garden.placesFor(seed.id, year);
     const where = (round) => places.filter((p) => p.entry.round === round).map((p) => p.bed.name).join(' and ');
-    const first = Guide.jobs(seed.type, year).map((j) => ({ ...j, where: j.k === 'out' ? where(1) : '' }));
+    const first = Guide.jobs(seed, year).map((j) => ({ ...j, where: j.k === 'out' ? where(1) : '' }));
     const inside = first.find((j) => j.k === 'inside');
     const out = first.find((j) => j.k === 'out');
     const began = inside && Today.doneOn(seed.id, year, 'inside');
@@ -427,10 +471,10 @@ function yearJobs(year) {
     if (inside && (began || !out.either)) {
       first.push({ k: 'harden', job: 'Get used to outdoors (harden off)', from: addDays(out.from, -10), to: addDays(out.from, -1), where: '' });
     }
-    const days = seed.days || Planner.CROPS[seed.type]?.days;
+    const days = harvestDays(seed);
     if (out && days) {
       const planted = Today.doneOn(seed.id, year, 'out');
-      first.push({ k: 'pick', job: 'Start picking, about', from: addDays(planted || out.from, days), to: addDays(planted || out.to, days + 14), where: where(1) });
+      first.push({ k: 'pick', job: categoryOf(seed) === 'Flower' ? 'Should bloom, about' : 'Start picking, about', from: addDays(planted || out.from, days), to: addDays(planted || out.to, days + 14), where: where(1) });
     }
     const spots = places.filter((p) => p.entry.round === 2);
     const again = Guide.second(seed, year).flatMap((j) => (j.k !== 'out2' || !spots.length ? [{ ...j, where: '' }]
@@ -457,8 +501,11 @@ function showPlan() {
   function drawPlan() {
     const today = new Date(new Date().setHours(0, 0, 0, 0));
     const months = new Map();
-    for (const j of yearJobs(year)) months.set(j.from.getMonth(), [...(months.get(j.from.getMonth()) || []), j]);
-    const untimed = seeds.filter((s) => s.qty > 0 && !Guide.jobs(s.type).length);
+    for (const j of yearJobs(year)) {
+      const key = `${j.from.getFullYear()}-${j.from.getMonth()}`; // garlic is picked the year after
+      months.set(key, [...(months.get(key) || []), j]);
+    }
+    const untimed = seeds.filter((s) => s.qty > 0 && !Guide.jobs(s).length);
     area.replaceChildren(
       ...[...months.values()].flatMap((list) => [
         h('h3', {}, list[0].from.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })),
@@ -601,8 +648,21 @@ async function showForm(seed, barcode = '', photo = null) {
       extra[key].value = value;
     } else extra[key] = input(value, { type: d.type || 'text', placeholder: d.hint || '', ...(d.type === 'number' ? { min: '0', step: d.step, inputmode: 'decimal' } : {}) });
   }
+  /* The facts that matter most, worked out again whenever the name, type or a fact changes. */
+  const summary = h('div', {});
+  const drawSummary = () => {
+    const now = { ...s, name: name.value, type: type.value, days: days.value ? Number(days.value) : null, ...Object.fromEntries(Object.entries(extra).map(([key, el]) => [key, el.value])) };
+    const plant = Plants.find(now);
+    const expect = { category: categoryOf({ ...now, category: '' }), hardy: plant?.hardy, start: usualStart(now) };
+    for (const [key, usual] of Object.entries(expect)) {
+      extra[key].options[0].textContent = usual ? `${usual} (usual)` : 'Not set';
+    }
+    for (const key of ['depth', 'space', 'rows', 'height', 'sprout', 'temp']) extra[key].placeholder = plant?.[key] ? `Usually ${plant[key]}` : Store.DETAILS[key].hint;
+    summary.replaceChildren(...(plant || Guide.jobs(now).length ? [glance(now)] : []));
+  };
   const moreTitle = h('summary', {}, 'More packet details');
-  const more = h('details', {}, moreTitle, Object.entries(Store.DETAILS).map(([key, d]) => field(d.label, extra[key])));
+  const mainFields = Object.entries(Store.DETAILS).filter(([, d]) => d.main).map(([key, d]) => field(d.label, extra[key]));
+  const more = h('details', {}, moreTitle, Object.entries(Store.DETAILS).filter(([, d]) => !d.main).map(([key, d]) => field(d.label, extra[key])));
 
   /* Says so when you already have this variety, before you buy or add it again. */
   const have = h('div', { role: 'status' });
@@ -623,8 +683,13 @@ async function showForm(seed, barcode = '', photo = null) {
     ...Object.fromEntries(Object.entries(Store.DETAILS).map(([key, d]) => [key, d.label])) };
   Object.entries(boxes).forEach(([key, el]) => el.addEventListener('input', () => { typed.add(key); filled.delete(key); el.classList.remove('from-photo'); }));
   const empty = (key) => (key === 'type' ? type.value === 'Other' : boxes[key].value === '');
+  const clash = new Map(); // what two photos of the same packet disagree on
   const put = (key, value) => {
-    if (value === null || value === undefined || value === '' || typed.has(key) || !empty(key)) return;
+    if (value === null || value === undefined || value === '' || typed.has(key)) return;
+    if (!empty(key)) {
+      if (filled.has(key) && !['name', 'code', 'when', 'care', 'start'].includes(key) && boxes[key].value.toLowerCase() !== String(value).toLowerCase()) clash.set(key, `${LABELS[key]} (${boxes[key].value} or ${value})`);
+      return;
+    }
     boxes[key].value = String(value);
     boxes[key].classList.add('from-photo');
     filled.set(key, LABELS[key]);
@@ -646,10 +711,11 @@ async function showForm(seed, barcode = '', photo = null) {
       if (!news.isConnected || !sheet.open) return;
       for (const key of ['name', 'type', 'brand', 'days', 'germ', 'year']) put(key, got[key]);
       for (const [key, value] of Object.entries(got.more)) put(key, value);
-      const inMore = Object.keys(extra).filter((key) => filled.has(key)).length;
+      const inMore = Object.keys(extra).filter((key) => filled.has(key) && !Store.DETAILS[key].main).length;
       if (inMore) moreTitle.textContent = `More packet details (${inMore} filled in)`;
       if (same) put('brand', same.brand);
       checkTwins();
+      drawSummary();
       [got.name, ...got.others].filter(Boolean).forEach((n) => names.add(n));
     } catch (err) {
       console.error(err);
@@ -662,17 +728,20 @@ async function showForm(seed, barcode = '', photo = null) {
       problem ? h('p', { className: 'notice' }, problem)
         : filled.size ? h('p', { className: 'notice' }, `Filled in from the photo: ${[...filled.values()].join(', ')}. Check them before you save.`)
           : h('p', { className: 'hint' }, 'Nothing new could be read from that photo. Try the other side of the packet, flat and in good light.'),
+      clash.size > 0 && h('p', { className: 'notice' }, `The photos don’t agree on: ${[...clash.values()].join(', ')}. Check the packet.`),
       twin && h('p', { className: 'hint' }, `You already have ${twin.name} with this barcode.`),
       picks.length > 0 && h('p', { className: 'hint' }, 'Wrong name? Tap the right one, or type it.'),
       picks.length > 0 && h('div', { className: 'chips wrap' }, picks.map((n) => h('button', { type: 'button', className: 'chip', onclick: (e) => {
-        name.value = n; typed.add('name'); dirty = true; name.classList.remove('from-photo'); filled.delete('name'); checkTwins(); e.currentTarget.parentElement.replaceChildren();
+        name.value = n; typed.add('name'); dirty = true; name.classList.remove('from-photo'); filled.delete('name'); checkTwins(); drawSummary(); e.currentTarget.parentElement.replaceChildren();
         toast(`Name changed to ${n}.`);
       } }, n)))].filter(Boolean));
   }
 
   const picker = photoPicker(photos.map((p) => ({ id: p.id, blob: p.blob })), save, () => { dirty = true; }, readPacket);
 
-  const form = h('form', { oninput: () => { dirty = true; }, onsubmit: async (e) => {
+  drawSummary();
+  type.addEventListener('change', drawSummary);
+  const form = h('form', { oninput: () => { dirty = true; drawSummary(); }, onsubmit: async (e) => {
     e.preventDefault();
     if (!name.value.trim()) { name.value = ''; name.reportValidity(); return; }
     save.disabled = true;
@@ -699,7 +768,8 @@ async function showForm(seed, barcode = '', photo = null) {
     isNew && h('p', { className: 'hint' }, 'Take a photo of the packet, front and back, and the app fills in what it can read.'),
     ...picker.parts, news,
     field('Variety name', name), have,
-    field('Type', type),
+    field('Type', type), summary,
+    ...mainFields,
     h('label', { className: 'check' }, wish, h('span', {}, 'On my wish list. I don’t have it yet.')),
     owned,
     h('div', { className: 'row' }, field('Packed for year', year), field('Warn me at', lowAt)),
@@ -806,7 +876,7 @@ function showBackup() {
     h('button', { type: 'button', className: 'second wide', disabled: !seeds.length, onclick: (e) => {
       const spot = h('div', {});
       e.currentTarget.replaceWith(spot);
-      offerFile(spot, Store.csv(seeds), `seed-list-${today}.csv`);
+      offerFile(spot, Store.csv(seeds.map((s) => ({ ...s, category: categoryOf(s), hardy: s.hardy || Plants.find(s)?.hardy || '' }))), `seed-list-${today}.csv`);
     } }, 'Make a spreadsheet'),
     h('h3', {}, 'App update'),
     h('p', {}, `You have version ${VERSION}. Updating keeps your seeds, photos and records.`),

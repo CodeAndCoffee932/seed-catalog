@@ -71,12 +71,23 @@ const Guide = (() => {
     ];
   }
 
-  /* The jobs for one type of seed, each with a first and last day. */
-  function jobs(type, year = season()) {
-    const t = TIMES[type];
-    if (!t) return [];
+  /* Planting times by type, or by name for herbs, flowers and the rest. */
+  const timesFor = (seed) => TIMES[seed.type] || Plants.find(seed);
+
+  /* The jobs for a seed (or a type), each with a first and last day. */
+  function jobs(which, year = season()) {
+    const t = typeof which === 'string' ? TIMES[which] : timesFor(which);
+    if (t?.fall) { // counted from the first fall frost: garlic goes in around it, Brussels sprouts well before
+      const [from, to] = t.fall;
+      const span = (a, b) => ({ from: day(year, fallFrost(), a * 7), to: day(year, fallFrost(), b * 7 + 6) });
+      return [
+        ...(t.inside ? [{ k: 'inside', weeks: t.inside[0], job: 'Start indoors', sow: true, ...span(from - t.inside[1], to - t.inside[0]) }] : []),
+        { k: 'out', job: 'Plant outside', sow: !t.inside, ...span(from, to) },
+      ];
+    }
+    if (!t?.out) return [];
     const span = (from, to) => ({ from: day(year, frost(), from * 7), to: day(year, frost(), to * 7 + 6) });
-    if (!t.inside) return [{ k: 'out', job: 'Sow outside', sow: true, ...span(t.out[0], t.out[1]) }];
+    if (!t.inside || which.start === 'Sow outside') return [{ k: 'out', job: 'Sow outside', sow: true, ...span(t.out[0], t.out[1]) }];
     return [
       { k: 'inside', weeks: t.inside[0], job: 'Start indoors', sow: true, ...span(t.out[0] - t.inside[1], t.out[1] - t.inside[0]) },
       { k: 'out', either: Boolean(t.either), job: t.either ? 'Plant outside, or sow there' : 'Plant outside', sow: Boolean(t.either), ...span(t.out[0], t.out[1]) },
@@ -85,10 +96,11 @@ const Guide = (() => {
 
   /* What to do when a planting date was missed. */
   function late(seed, j, year, typical, today = new Date()) {
-    const t = TIMES[seed.type];
+    const t = timesFor(seed);
     const say = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const again = second(seed, year).find((x) => x.to >= today);
     if (j.k.endsWith('2')) return 'Too late for a second round this year.';
+    if (!t?.out) return 'Past its best time. It may not do as well now.';
     if (t.out[0] >= 0 || t.out[1] > 0) { // warm-weather crops can go in late if there is time before frost
       const last = day(year, fallFrost(), -(seed.days || typical || 75) - 14 - (j.k === 'inside' ? t.inside[0] * 7 : 0));
       return last >= today ? `There is still time. Do it by ${say(last)}.` : 'Not enough warm days are left this year.';

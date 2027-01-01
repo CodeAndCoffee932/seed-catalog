@@ -1,14 +1,14 @@
 /* Lets the app open with no signal. Files are served from the phone at once,
    then refreshed in the background, so an update appears on the next opening.
    Seeds and photos are NOT kept here; they are in the phone's database. */
-const CACHE = 'seed-catalog-v8';
+const CACHE = 'seed-catalog-v9';
 /* The packet reader is large and rarely changes, so it is saved the first time it
    is used and then kept through app updates. Change the name if its files change. */
 const READER = 'seed-reader-1';
 /* Example photos are kept apart too, so an update is small and a slow photo can't stop it. */
 const PHOTOS = 'seed-photos-1';
 const FILES = [
-  './', 'index.html', 'app.css', 'store.js', 'guide.js', 'planner.js', 'examples.js', 'garden.js', 'scanner.js', 'words.js', 'packet.js',
+  './', 'index.html', 'app.css', 'store.js', 'plants.js', 'guide.js', 'planner.js', 'examples.js', 'garden.js', 'scanner.js', 'words.js', 'packet.js',
   'kitchen.js', 'care.js', 'library.js', 'today.js', 'app.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-512.png',
   'vendor/zxing/zxing-reader.js', 'vendor/zxing/zxing_reader.wasm',

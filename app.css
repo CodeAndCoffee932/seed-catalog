@@ -75,6 +75,12 @@ main { max-width: 720px; margin: auto; padding: 14px 16px calc(env(safe-area-ins
 .bar button { padding: 8px 2px; font-size: 1.02rem; background: transparent; color: var(--willow-dark); border-color: transparent; }
 .bar .scan { min-height: 56px; background: var(--willow); color: #fff; font-size: 1.35rem; }
 
+/* Planting guide */
+.glance { background: var(--cream); border-radius: 12px; padding: 12px 14px; margin-top: 16px; }
+.glance h3 { margin-top: 0; }
+.glance dl { margin: 10px 0; grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); }
+.glance p { margin-bottom: 0; }
+
 /* Today screen, check boxes and fold-out parts */
 .title { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .title button { color: var(--paper); border-color: var(--line); }
