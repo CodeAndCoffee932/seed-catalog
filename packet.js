@@ -157,6 +157,48 @@ const Packet = (() => {
     return m ? inRange(Number(m[1]), 1, 100) : null;
   }
 
+  /* How many seeds the packet says it holds: "25 seeds per packet", "Approx. 30 tomato seeds",
+     "Seed count: 50", "40 ct". "Sow 3 seeds, 1 inch apart" is a direction, so it is left out. */
+  const AMOUNT = '(\\d{1,2}[,.]\\d{3}|[\\dOoQIl|SB]{1,5})';
+  const SEEDS = '(?:seeds?|seed5|5eeds?|seecls|sceds|semillas?)';
+  const PACK = '(?:packet|pack|pkt|package|pkg|envelope|bag|paquete|sobre)';
+  const EXTRA = `(?:(?:${[...Object.values(PLANTS), ...Object.values(SPANISH)].join('|')}|heirloom|organic|non[- ]?gmo|hybrid|open[- ]pollinated|untreated|viable|premium|fresh|pure|vegetable|flower|herb|garden|pelleted|coated|bush|pole|sweet|hot|cherry)[ \\t]+){0,4}`;
+  function digits(t) { // small print often reads 3O for 30, or l5 for 15
+    if (!/\d/.test(t)) return null;
+    const n = Number(t.replace(/[,.]/g, '').replace(/[OoQ]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5').replace(/B/g, '8'));
+    return inRange(n, 2, 50000);
+  }
+  function findCount(text) {
+    const label = new RegExp(`(?:\\b(?:seed (?:count|qty|quantity)|(?:number|no\\.?|#) of seeds|seeds (?:per|in(?: each| this)?) ${PACK}|count|qty\\.?|quantity)\\s*[:.=]?|\\bseeds\\s*[:=])\\s*(?:(?:approx(?:imately)?|about|avg|average|min)\\.?\\s*)?${AMOUNT}(?![\\w./])`, 'i').exec(text);
+    if (label && digits(label[1])) return digits(label[1]);
+    const found = [];
+    const flat = text.replace(/^[ \t]*(\d{1,5})[ \t]*\n[ \t]*(seeds|semillas)[ \t]*$/gim, '$1 $2'); // the number over the word
+    const say = new RegExp(`(?<![\\w.,/$])(?:${AMOUNT}[ \\t]*(?:-|–|—|to)[ \\t]*)?${AMOUNT}[ \\t]*(?:\\+[ \\t]*)?${EXTRA}(?:${SEEDS}|ct\\b|count\\b)(?![a-z])`, 'gi');
+    for (const m of flat.matchAll(say)) {
+      const high = digits(m[2]); const n = m[1] ? digits(m[1]) : high;
+      if (!n || !high || n > high || (m[1] && high < 10)) continue;
+      const after = flat.slice(m.index + m[0].length, m.index + m[0].length + 30);
+      const mine = new RegExp(`^\\s*(?:per|in(?: each| this| the)?|each|\\/|to (?:a|each|the)|por|en cada)\\s*${PACK}`, 'i').test(after);
+      if (!mine && /^\s*(?:\/\s*(?:oz|ounce|lb|pound|g\b|gram|ft|foot|feet|row|hill|hole|inch|acre)|per\b|every\b|each\b|cada\b|por\b|to (?:a|an|each|the|every)\b|a \d|\d+ ?(?:in\b|inch|")|in\b|apart|deep)/i.test(after)) continue;
+      const before = flat.slice(Math.max(0, m.index - 45), m.index);
+      const verb = '(?:sow|plant|place|drop|put|thin|group|hill|space|start|use|insert|press|siembr|plante|coloque|ponga)\\w*\\b';
+      if (!mine && new RegExp(`\\b${verb}[^.\\n]{0,25}$|\\b${verb}[^.\\d]{0,25}$`, 'i').test(before)) continue;
+      if (/(?:-|–|—|\bto|\ba)\s*$/.test(before)) continue;
+      found.push({ n, sure: mine || /(?:contains?|contents|contiene|approx\w*|aprox\w*|about|avg|average|min(?:imum)?|net\b[^\n]{0,25})[.:]?\s*\(?\s*$/i.test(before) });
+    }
+    return (found.find((x) => x.sure) || found[0])?.n ?? null;
+  }
+
+  /* The weight of the seed in grams, for packets that print no count. */
+  function findGrams(text) {
+    const unit = { mg: 0.001, milligrams: 0.001, g: 1, gr: 1, gm: 1, gram: 1, grams: 1, oz: 28.35, ounce: 28.35, ounces: 28.35 };
+    const all = [...text.matchAll(/(?<![\d/])(\d+\s*\/\s*\d+|\d*[.,]?\d+)\s*(mg|milligrams|grams?|gr|gm|g|ounces?|oz)\b(?!\s*(?:per|\/)\s)/gi)]
+      .filter((m) => /(?:net|wt|weight|contents?|contains|peso|contenido)\b[^\n]{0,40}$/i.test(text.slice(Math.max(0, m.index - 60), m.index)) || text.split('\n').some((l) => l.trim() === m[0].trim()))
+      .map((m) => { const [a, b] = m[1].replace(',', '.').split('/').map(Number); const u = m[2].toLowerCase(); return { metric: !u.startsWith('o'), g: (b ? a / b : a) * unit[u] }; })
+      .filter((x) => x.g > 0.005 && x.g < 1000);
+    return (all.find((x) => x.metric) || all[0])?.g ?? null;
+  }
+
   /* Planting facts from the back of the packet. Each must sit next to its own label. */
   function findDetails(text) {
     const size = '((?:\\d+\\s*[- ]?\\s*)?(?:\\d\\s*/\\s*\\d|[¼½¾⅛])|\\d+(?:\\.\\d+)?)';
@@ -176,14 +218,6 @@ const Packet = (() => {
     const sprout = /(?:days? to (?:germinat\w*|emerge\w*|sprout\w*)|germinat\w*|emerge\w*|sprouts?)(?: in| time)?[^\d\n%]{0,12}(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?(?!\d|\s*%|\s*°)/i.exec(text);
     const temp = /(\d{2})\s*°?\s*F?\s*(?:-|–|—|to)\s*(\d{2,3})\s*°\s*F?/i.exec(text);
     const lot = /\blot\b\s*(?:no\.?|number|#)?\s*[:#.]?\s*([A-Z0-9][A-Z0-9-]{2,14})\b/i.exec(text);
-    // "Sow 3 seeds, 1 inch apart" is a direction, not how many are in the packet.
-    const count = /seed count\s*:?\s*(?:approx\.?\s*)?(\d{1,2},\d{3}|\d{1,5})\b/i.exec(text)
-      || [...text.matchAll(/(?:^|[^\d.,/])(\d{1,2},\d{3}|\d{1,5})\s*(?:\+\s*)?(?:seeds|semillas)\b(?!\s*(?:\/|per|every|each|cada|por|to (?:a|an|each|the|every)\b|a \d|\d|in\b|apart|deep))/gim)]
-        .find((m) => {
-          const before = text.slice(Math.max(0, m.index - 45), m.index + 1);
-          const verb = '(?:sow|plant|place|drop|put|thin|group|hill|siembr|plante|coloque|ponga)\\w*\\b';
-          return !new RegExp(`\\b${verb}[^.\\n]{0,25}$|\\b${verb}[^.\\d]{0,25}$`, 'i').test(before) && !/(?:-|–|—|\bto|\ba)\s*$/.test(before);
-        });
     const price = /\$\s?(\d{1,2}\.\d{2})\b/.exec(text);
     const flat = text.replace(/\s*\n\s*/g, ' ').split(/(?<=[.;!])\s+/).filter((s) => s.length < 170);
     const when = flat.filter((s) => /\b(?:sow|start|plant|seed)\w*\b/i.test(s) && /\bfrost\b|\bweeks?\b|\bspring\b|\bsummer\b|\bin fall\b|\bautumn\b/i.test(s)).slice(0, 2).join(' ');
@@ -208,7 +242,7 @@ const Packet = (() => {
       habit: inside === bush ? '' : inside ? 'Indeterminate' : 'Determinate',
       treat: has(/stratif/i) ? 'Cold stratify (chill)' : has(/scarif/i) ? 'Scarify (nick or sand)' : has(/soak\w* (?:the )?seeds?|seeds? .{0,12}soak/i) ? 'Soak' : '',
       lot: lot && /\d/.test(lot[1]) ? lot[1] : '',
-      count: count ? inRange(Number(count[1].replace(',', '')), 2, 50000) : null,
+      count: findCount(text),
       price: price ? price[1] : '',
     };
   }
@@ -232,8 +266,8 @@ const Packet = (() => {
     const type = mix ? 'Flower' : plant && plant.type !== 'Other' ? plant.type : !plant && latin ? LATIN[latin] : '';
     const brand = findBrand(lines);
     const { name, others } = findName(lines, plant, named?.row, brand);
-    return { name, others, type, brand, days: findDays(text), germ: findGerm(text), year: findYear(text), more: findDetails(text) };
+    return { name, others, type, brand, days: findDays(text), germ: findGerm(text), year: findYear(text), more: findDetails(text), grams: findGrams(text) };
   }
 
-  return { understand, findDetails };
+  return { understand, findDetails, findGrams };
 })();

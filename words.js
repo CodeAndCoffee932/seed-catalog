@@ -106,7 +106,7 @@ const Words = (() => {
   }
   /* One picture at a time: the reader can't do two at once. */
   let line = Promise.resolve();
-  const read = (src) => { const job = line.then(() => readOne(src)); line = job.catch(() => {}); return job; };
+  const read = (src, side) => { const job = line.then(() => readOne(src, side)); line = job.catch(() => {}); return job; };
 
   return { read };
 })();

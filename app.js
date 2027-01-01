@@ -1,5 +1,5 @@
 /* Shown on the Backup screen. Keep it the same as the number in sw.js. */
-const VERSION = 12;
+const VERSION = 13;
 
 /* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 
@@ -358,7 +358,30 @@ async function showSeed(id, scanned = false) {
       }, '99999'),
     ] : s.unit === 'packets' ? [
       ask1('How many seeds are in each packet?', 'Save', (count) => update({ count }), '99999'),
+      photos.length > 0 && readCount(),
     ] : []).filter(Boolean));
+  }
+  /* Reads the count off the packet photos already saved with this seed. */
+  function readCount() {
+    const note = h('p', { className: 'hint', role: 'status' });
+    const go = h('button', { type: 'button', className: 'second wide', onclick: async () => {
+      go.disabled = true;
+      note.textContent = 'Reading the photos… The first time takes longer.';
+      try {
+        let grams = null;
+        for (const p of photos) {
+          const got = await closer(p.blob);
+          if (!note.isConnected) return;
+          if (got.more.count) { if (await update({ count: got.more.count })) toast(`The packet says ${seedWords(got.more.count)}.`); return; }
+          grams ||= got.grams;
+        }
+        const guess = countFromWeight(s, grams);
+        if (guess && await ask(`Use about ${seedWords(guess.n)}?`, `The packet prints a weight (${weightWords(grams)}), not a count. That much is usually ${guess.words}.`, 'Use it')) { await update({ count: guess.n }); return; }
+        note.textContent = 'No count could be read. Tap Edit seed and take a closer photo of the small print, or type the number above.';
+      } catch (err) { console.error(err); note.textContent = navigator.onLine ? 'The photos could not be read. Type the number above.' : 'The packet reader needs the internet the first time you use it.'; }
+      go.disabled = false;
+    } }, 'Read it from my photos');
+    return h('div', {}, go, note);
   }
   let kept = { qty: s.qty, left: s.left, count: s.count, wish: s.wish }; // what is really saved
   async function update(next) {
@@ -658,6 +681,19 @@ function showEntry(s, old = null) {
   });
 }
 
+/* ---------- Seed counts from packets ---------- */
+/* A second, closer look for the count, which is often in the smallest print. */
+const closer = async (file) => Packet.understand(await Words.read(await Store.toCanvas(file, 2880), 1920));
+/* The usual number of seeds in a weight, for packets that print no count. */
+function countFromWeight(s, grams) {
+  const range = Plants.find(s)?.perGram;
+  if (!range || !grams) return null;
+  const round = (n) => { const step = n < 20 ? 1 : n < 200 ? 5 : 10 ** Math.floor(Math.log10(n)) / 20; return Math.max(1, Math.round(n / step) * step); };
+  const [low, high] = range.map((x) => round(x * grams));
+  return { n: round(grams * (range[0] + range[1]) / 2), words: low === high ? `about ${seedWords(low)}` : `${low.toLocaleString('en-US')} to ${seedWords(high)}` };
+}
+const weightWords = (g) => (g < 1 ? `${Math.round(g * 1000)} milligrams` : `${Math.round(g * 10) / 10} ${g === 1 ? 'gram' : 'grams'}`);
+
 /* ---------- Add / edit ---------- */
 async function showForm(seed, barcode = '', photo = null) {
   const isNew = !seed;
@@ -769,6 +805,8 @@ async function showForm(seed, barcode = '', photo = null) {
   };
   const names = new Set();
   let reading = 0;
+  let printed = null; // the count the packet prints
+  let weight = null;  // or its weight, in grams
   async function readPacket(file) {
     reading += 1;
     news.replaceChildren(h('p', { className: 'hint' }, 'Reading the packet… The first time takes longer.'));
@@ -782,7 +820,16 @@ async function showForm(seed, barcode = '', photo = null) {
       const got = Packet.understand(await Words.read(await Store.toCanvas(file, 1800)));
       if (!news.isConnected || !sheet.open) return;
       for (const key of ['name', 'type', 'brand', 'days', 'germ', 'year']) put(key, got[key]);
-      for (const [key, value] of Object.entries(got.more)) put(key, value);
+      for (const [key, value] of Object.entries(got.more)) if (key !== 'count') put(key, value);
+      let { count } = got.more; let { grams } = got;
+      if (!count && !(extra.count.value && !isNew)) {
+        news.replaceChildren(h('p', { className: 'hint' }, 'Looking closer for the number of seeds…'));
+        const again = await closer(file);
+        if (!news.isConnected || !sheet.open) return;
+        count = again.more.count; grams ||= again.grams;
+      }
+      if (count) printed = count;
+      weight ||= grams;
       const inMore = Object.keys(extra).filter((key) => filled.has(key) && !Store.DETAILS[key].main && !Store.DETAILS[key].amount).length;
       if (inMore) moreTitle.textContent = `More packet details (${inMore} filled in)`;
       if (same) put('brand', same.brand);
@@ -794,12 +841,25 @@ async function showForm(seed, barcode = '', photo = null) {
       problem = navigator.onLine ? `The packet could not be read. Fill in the fields yourself, or try another photo. (${err?.message || err})` : 'The packet reader needs the internet the first time you use it. You can still fill in the fields yourself.';
     } finally { reading -= 1; }
     if (reading || !news.isConnected) return;
+    const guess = printed ? null : countFromWeight({ name: name.value, type: type.value }, weight);
+    const before = Number(extra.count.value) || null;
+    put('count', printed || guess?.n);
+    const use = printed && before && before !== printed && printed;
+    clash.delete('count');
+    drawSummary();
+    const countNews = use ? [h('p', { className: 'notice' }, `The packet says ${seedWords(use)}, but this seed is set to ${before}.`),
+      h('button', { type: 'button', className: 'second wide', onclick: (e) => {
+        extra.count.value = String(use); typed.add('count'); dirty = true; drawSummary(); e.currentTarget.replaceWith(h('p', { className: 'hint' }, `Changed to ${seedWords(use)} in each packet.`));
+      } }, `Use ${use}`)]
+      : guess && filled.has('count') ? [h('p', { className: 'notice' }, `The packet prints a weight (${weightWords(weight)}), not a count. That much is usually ${guess.words}, so ${guess.n.toLocaleString('en-US')} is filled in as a guess. Change it if you count them.`)]
+        : !before && !printed && !guess && !wish.checked && !problem ? [h('p', { className: 'notice' }, 'No seed count could be read. Look for it near the weight, then type it in “Seeds in each packet”, or take a closer photo of that part.')] : [];
     const twin = isNew && code.value && seeds.find((x) => x.barcode === code.value);
     const picks = typed.has('name') ? [] : [...names].filter((n) => n !== name.value).slice(0, 5);
     news.replaceChildren(...[
       problem ? h('p', { className: 'notice' }, problem)
         : filled.size ? h('p', { className: 'notice' }, `Filled in from the photo: ${[...filled.values()].join(', ')}. Check them before you save.`)
           : h('p', { className: 'hint' }, 'Nothing new could be read from that photo. Try the other side of the packet, flat and in good light.'),
+      ...countNews,
       clash.size > 0 && h('p', { className: 'notice' }, `The photos don’t agree on: ${[...clash.values()].join(', ')}. Check the packet.`),
       twin && h('p', { className: 'hint' }, `You already have ${twin.name} with this barcode.`),
       picks.length > 0 && h('p', { className: 'hint' }, 'Wrong name? Tap the right one, or type it.'),
