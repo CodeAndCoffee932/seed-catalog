@@ -1,5 +1,5 @@
 /* Shown on the Backup screen. Keep it the same as the number in sw.js. */
-const VERSION = 13;
+const VERSION = 14;
 
 /* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 
@@ -352,6 +352,7 @@ async function showSeed(id, scanned = false) {
     inside.replaceChildren(...(s.wish || s.qty === 0 ? [] : n !== null ? [
       s.unit === 'packets' && h('p', { className: 'total' }, `${seedsText(s)} left`),
       s.unit === 'packets' && s.count > 0 && h('p', { className: 'hint' }, `${seedWords(s.count)} in each full packet`),
+      s.unit === 'packets' && s.count > 0 && photos.length > 0 && readCount(true),
       ask1('Seeds you used', 'Take away', async (used) => {
         if (used > n) { toast(`You only have ${seedWords(n)}.`); return; }
         if (await update(afterUsing(s, used))) toast(`${seedWords(used)} taken away. ${seedWords(n - used)} left.`);
@@ -362,7 +363,7 @@ async function showSeed(id, scanned = false) {
     ] : []).filter(Boolean));
   }
   /* Reads the count off the packet photos already saved with this seed. */
-  function readCount() {
+  function readCount(again = false) {
     const note = h('p', { className: 'hint', role: 'status' });
     const go = h('button', { type: 'button', className: 'second wide', onclick: async () => {
       go.disabled = true;
@@ -372,15 +373,18 @@ async function showSeed(id, scanned = false) {
         for (const p of photos) {
           const got = await closer(p.blob);
           if (!note.isConnected) return;
-          if (got.more.count) { if (await update({ count: got.more.count })) toast(`The packet says ${seedWords(got.more.count)}.`); return; }
+          const found = got.more.count;
+          if (found && found === s.count) { note.textContent = `The packet says ${seedWords(found)}, the same as you have.`; go.disabled = false; return; }
+          if (found && again && !(await ask(`Change it to ${seedWords(found)}?`, `The packet says ${seedWords(found)} in each packet. You have ${s.count.toLocaleString('en-US')} saved.`, `Use ${found.toLocaleString('en-US')}`, 'Keep mine'))) { note.textContent = ''; go.disabled = false; return; }
+          if (found) { if (await update({ count: found })) toast(`The packet says ${seedWords(found)}.`); return; }
           grams ||= got.grams;
         }
         const guess = countFromWeight(s, grams);
         if (guess && await ask(`Use about ${seedWords(guess.n)}?`, `The packet prints a weight (${weightWords(grams)}), not a count. That much is usually ${guess.words}.`, 'Use it')) { await update({ count: guess.n }); return; }
-        note.textContent = 'No count could be read. Tap Edit seed and take a closer photo of the small print, or type the number above.';
+        note.textContent = `No count could be read. Tap Edit seed and take a closer photo of the small print, or type the number ${again ? 'there' : 'above'}.`;
       } catch (err) { console.error(err); note.textContent = navigator.onLine ? 'The photos could not be read. Type the number above.' : 'The packet reader needs the internet the first time you use it.'; }
       go.disabled = false;
-    } }, 'Read it from my photos');
+    } }, again ? 'Read it again from my photos' : 'Read it from my photos');
     return h('div', {}, go, note);
   }
   let kept = { qty: s.qty, left: s.left, count: s.count, wish: s.wish }; // what is really saved

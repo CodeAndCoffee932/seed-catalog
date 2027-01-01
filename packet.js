@@ -159,42 +159,82 @@ const Packet = (() => {
 
   /* How many seeds the packet says it holds: "25 seeds per packet", "Approx. 30 tomato seeds",
      "Seed count: 50", "40 ct". "Sow 3 seeds, 1 inch apart" is a direction, so it is left out. */
-  const AMOUNT = '(\\d{1,2}[,.]\\d{3}|[\\dOoQIl|SB]{1,5})';
-  const SEEDS = '(?:seeds?|seed5|5eeds?|seecls|sceds|semillas?)';
-  const PACK = '(?:packet|pack|pkt|package|pkg|envelope|bag|paquete|sobre)';
-  const EXTRA = `(?:(?:${[...Object.values(PLANTS), ...Object.values(SPANISH)].join('|')}|heirloom|organic|non[- ]?gmo|hybrid|open[- ]pollinated|untreated|viable|premium|fresh|pure|vegetable|flower|herb|garden|pelleted|coated|bush|pole|sweet|hot|cherry)[ \\t]+){0,4}`;
+  const SEEDS = '(?:seeds?|seed5|5eeds?|see[cd]ls|seeos|sceds|semillas?|graines?|semences?|kernels)';
+  const PACK = '(?:packet|pack|pkt|package|pkg|envelope|bag|paquete|sobre|sachet)';
+  const KINDS = `heirloom|organic|certified|non[- ]?gmo|hybrid|f1|open[- ]pollinated|untreated|viable|premium|fresh|pure|vegetable|flower|herb|garden|pelleted|coated|bush|pole|sweet|hot|cherry|large|giant|jumbo|x|of`;
+  const PLANT_WORDS = [...Object.values(PLANTS), ...Object.values(SPANISH)].join('|');
+  const EXTRA = `((?:(?:${PLANT_WORDS}|${KINDS}),?[ \\t]+){0,5})`;
+  const NAMED = `(?:(?!(?:days?|weeks?|inch|feet|plants?|packets?|packed|sell|lot|varieties)\\b)[a-z][a-z’'-]+[ \\t]+){1,3}(?:${PLANT_WORDS})[ \\t]+`; // "25 Big Boy Tomato Seeds"
+  const AMOUNT = '(\\d{1,2}[,.]\\d{3}|[\\dOoQIl|SB]{1,5})(?![,.]?\\d)';
+  const ABOUT = '(?:approx(?:imately|\\.)?|aprox\\w*\\.?|about|environ|avg\\.?|average|min(?:imum)?\\.?|up to|over|at least|~|>)';
   function digits(t) { // small print often reads 3O for 30, or l5 for 15
-    if (!/\d/.test(t)) return null;
-    const n = Number(t.replace(/[,.]/g, '').replace(/[OoQ]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5').replace(/B/g, '8'));
-    return inRange(n, 2, 50000);
+    if (!/^(?:\d{1,2}[,.]\d{3}|[OoQIl|S]?\d[\dOoQIl|SB]*)$/.test(t)) return null;
+    return inRange(Number(t.replace(/[,.]/g, '').replace(/[OoQ]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5').replace(/B/g, '8')), 2, 50000);
+  }
+  /* Puts back the spaces that small print loses, and joins a number to the word under it. */
+  function straighten(text) {
+    return text
+      .replace(new RegExp(`(\\d)[ \\t]?(${SEEDS})(per|in)?(${PACK})?(?![a-z])`, 'gi'), (_, n, s, p, k) => `${n} ${s}${p ? ` ${p}` : ''}${k ? ` ${k}` : ''}`)
+      .replace(/(approx\.?|contains?|about|mg|\dg|oz|[(/])(?=\d+ (?:seed|semilla|graine))/gi, '$1 ')
+      .replace(/(mg|\bg|oz) ?\/ (?=\d)/gi, '$1 ')
+      .replace(/\b(\d{1,2}) ?[,.] ?(\d{3})(?=\s+seeds)/gi, '$1,$2').replace(/(?<![\d.,] ?)\b(\d{1,2}) (000)(?=\s+seeds)/gi, '$1,$2')
+      .replace(/\b(\d{1,2}) ?M(?= seeds)/gi, '$1,000').replace(/(\d+) ?± ?\d+/g, '$1').replace(/\((\d+)\)/g, '$1')
+      .replace(new RegExp(`^((?:.*[ \\t(])?${ABOUT}[ \\t]*|[ \\t]*)(\\d{1,2},\\d{3}|\\d{1,5}(?:[ \\t]*(?:-|–|—|to)[ \\t]*\\d{1,5})?)([ \\t]*\\+)?[ \\t]*\\n[ \\t]*((?:(?:${KINDS})[ \\t]+){0,3}${SEEDS}(?:[ \\t]+(?:per|in)[ \\t]+${PACK})?[ \\t]*\\)?[ \\t]*)$`, 'gim'), '$1$2$3 $4')
+      .replace(new RegExp(`(${ABOUT}[ \\t]*\\d{1,5})[ \\t]*\\n[ \\t]*(?=${SEEDS}(?![a-z]))`, 'gi'), '$1 ')
+      .replace(/^[ \t]*(seeds|semillas|graines)[ \t]*\n[ \t]*(\d{1,5})[ \t]*$/gim, '$2 $1');
   }
   function findCount(text) {
-    const label = new RegExp(`(?:\\b(?:seed (?:count|qty|quantity)|(?:number|no\\.?|#) of seeds|seeds (?:per|in(?: each| this)?) ${PACK}|count|qty\\.?|quantity)\\s*[:.=]?|\\bseeds\\s*[:=])\\s*(?:(?:approx(?:imately)?|about|avg|average|min)\\.?\\s*)?${AMOUNT}(?![\\w./])`, 'i').exec(text);
-    if (label && digits(label[1])) return digits(label[1]);
+    const flat = straighten(text);
+    const label = new RegExp(`(?:\\b(?:seed (?:count|ct\\.?|qty|quantity)|(?:number|no\\.?|#) of seeds|cantidad de semillas|nombre de graines)\\s*[-:.=—–]?|(?<![\\d+] ?)\\bseeds ?(?:per|\\/|in(?: each| this)?) ?${PACK}\\.?(?: ?\\([a-z.]+\\))?\\s*[:.=]?|\\b(?:count|qty\\.?|quantity)\\s*[:=]|\\bseeds\\s*(?:[:=]|(?=approx)))\\s*(?:${ABOUT}\\s*)?${AMOUNT}(?![\\w./]|,\\d)(?![ \\t]*(?:days?|weeks?|months?|years?|plants?|pack|per\\b(?!\\s*${PACK})|inch|in\\b|ft|feet|cm|mg|g\\b|gr|oz|ounce|lb|%|["”″']))`, 'gi');
+    for (const m of flat.matchAll(label)) if (digits(m[1]) && !/(?:days?|maturity)[^\n]{0,15}$/i.test(flat.slice(0, m.index))) return digits(m[1]);
     const found = [];
-    const flat = text.replace(/^[ \t]*(\d{1,5})[ \t]*\n[ \t]*(seeds|semillas)[ \t]*$/gim, '$1 $2'); // the number over the word
-    const say = new RegExp(`(?<![\\w.,/$])(?:${AMOUNT}[ \\t]*(?:-|–|—|to)[ \\t]*)?${AMOUNT}[ \\t]*(?:\\+[ \\t]*)?${EXTRA}(?:${SEEDS}|ct\\b|count\\b)(?![a-z])`, 'gi');
+    const say = new RegExp(`(?<![\\w.,/$#])(?:${AMOUNT}[ \\t]*(?:-|–|—|to|à)[ \\t]*)?${AMOUNT}[ \\t]*(?:\\+[ \\t]*)?(?:(?:${EXTRA}|(?<=^[ \\t]*\\d+ )${NAMED})${SEEDS}|[ \\t-]?ct\\b|[ \\t-]?count\\b)(?![a-z])`, 'gim');
     for (const m of flat.matchAll(say)) {
       const high = digits(m[2]); const n = m[1] ? digits(m[1]) : high;
       if (!n || !high || n > high || (m[1] && high < 10)) continue;
-      const after = flat.slice(m.index + m[0].length, m.index + m[0].length + 30);
-      const mine = new RegExp(`^\\s*(?:per|in(?: each| this| the)?|each|\\/|to (?:a|each|the)|por|en cada)\\s*${PACK}`, 'i').test(after);
-      if (!mine && /^\s*(?:\/\s*(?:oz|ounce|lb|pound|g\b|gram|ft|foot|feet|row|hill|hole|inch|acre)|per\b|every\b|each\b|cada\b|por\b|to (?:a|an|each|the|every)\b|a \d|\d+ ?(?:in\b|inch|")|in\b|apart|deep)/i.test(after)) continue;
-      const before = flat.slice(Math.max(0, m.index - 45), m.index);
-      const verb = '(?:sow|plant|place|drop|put|thin|group|hill|space|start|use|insert|press|siembr|plante|coloque|ponga)\\w*\\b';
-      if (!mine && new RegExp(`\\b${verb}[^.\\n]{0,25}$|\\b${verb}[^.\\d]{0,25}$`, 'i').test(before)) continue;
-      if (/(?:-|–|—|\bto|\ba)\s*$/.test(before)) continue;
-      found.push({ n, sure: mine || /(?:contains?|contents|contiene|approx\w*|aprox\w*|about|avg|average|min(?:imum)?|net\b[^\n]{0,25})[.:]?\s*\(?\s*$/i.test(before) });
+      const end = m.index + m[0].length;
+      const after = flat.slice(end, end + 40); const before = flat.slice(Math.max(0, m.index - 45), m.index);
+      const line = before.split('\n').at(-1); const rest = after.split('\n')[0];
+      const mine = new RegExp(`^\\)?\\s*(?:per|in(?: each| this| the)?|each|\\/|to (?:a|each|the)|por|en cada|par)\\s*${PACK}`, 'i').test(after);
+      const sure = mine || new RegExp(`(?:contains?|contents|contenido|contiene|contient|cont\\.|(?:packet|pkt)(?: of|:| has| is)?|${ABOUT}|net\\b[^\\n]{0,25})[.:]?\\s*\\(?\\s*$`, 'i').test(line);
+      // Nothing else on the line but a weight or a price.
+      const alone = !(line + rest).replace(/\$?\d*[.,]?\d+ ?(?:mg|g|oz)?\b/gi, '').replace(/net|wt|seed|organic/gi, '').match(/\p{L}{2}/u);
+      if (!mine) {
+        if (/^\)?\s*(?:\/\s*(?:oz|ounce|lb|pound|g\b|gram|ft|foot|feet|row|hill|hole|inch|acre)|per\b|par\b|por\b|cada\b|to (?:a|an|each|the|every)\b|apart\b|(?:every|each|in) (?:hole|hill|pot|cell|group|mound|station|inch|foot|row|\d))/i.test(after)) continue;
+        if (/^[ \t]*(?:every\b|each\b|tous\b|deep\b|apart\b|a \d|\d+ ?(?:in\b|inch|")|in\b|(?:will )?(?:sow|plant|cover)s? (?:a\b|an\b|one\b|about\b|up\b|\d+ ?(?:ft|feet|foot)))/i.test(rest)) continue;
+        if (/seed$/i.test(m[0]) && /^[ \t]+(?:packet|pack|catalog|compan|co\b|tape|mat|variet|collection)/i.test(rest)) continue;
+        if (n <= 12 && !sure && !alone) continue; // a few seeds in a sentence is a direction
+        if (!sure && (/(?:since|est|©|\blot|\bitem|\bpart|\bno|#|zones?|packed for)\W*(?:no\.?)?\s*$/i.test(line) || (/^\d{5}$/.test(m[2]) && /\b[A-Z]{2}\s*$/.test(line)))) continue; // since 1876, lot 4512, PA 18974
+        if (!/,/.test(m[2]) && n >= 1850 && n <= new Date().getFullYear() + 3 && n % 50 && !sure) continue; // a year
+        // "Danvers 126 Carrot Seeds" is a variety, not 126 seeds.
+        if (/(?:blue lake 274|danvers 126|poinsett 76|marketmore 7\d|(?:spacemaster|spineless) #?80|gr[ae]y 133|ace 55|(?:sweet|super ?sweet) 100|wonder 300|roma vf 1\d)$/i.test(line + m[2])) continue;
+        if (m[3]?.trim() && !/pelleted|coated/i.test(m[3]) && !sure && /(?:^|\s)\p{Lu}[\p{L}’']+\s*$/u.test(line)) continue;
+        if (/\b(?:row|acre)s?\s*[:=-]\s*$/i.test(line)) continue;
+      }
+      if (/(?:\d\s*(?:-|–|—)|(?<!\bup )\bto|\ba)\s*$/i.test(before)) continue;
+      const verb = '\\b(?:sow|plant|place|drop|put|thin|group|hill|space|start|use|insert|press|cover|push|bury|set|scatter|allow|broadcast|siembr|sembr|plante|coloque|ponga|deposit|sem(?:er|ez))(?:s|ing|ed|e|ar|en)?\\b(?! right| true|\\s*:)';
+      if (!mine && new RegExp(`${verb}[^.\\d\\n]{0,25}$`, 'i').test(line)) continue;
+      // A direction that runs on from the line above: "Sow in groups of / 4 seeds".
+      if (!mine && !line.trim() && new RegExp(`${alone && n > 12 ? '' : `${verb}|`}\\b(?:of|about|with|drop|and|or|de)[ \\t]*\\n\\s*$`, 'i').test(before)) continue;
+      found.push({ n, rank: mine ? 3 : sure ? 2 : alone ? 1 : 0 });
     }
-    return (found.find((x) => x.sure) || found[0])?.n ?? null;
+    return found.sort((a, b) => b.rank - a.rank)[0]?.n ?? null;
   }
 
   /* The weight of the seed in grams, for packets that print no count. */
   function findGrams(text) {
-    const unit = { mg: 0.001, milligrams: 0.001, g: 1, gr: 1, gm: 1, gram: 1, grams: 1, oz: 28.35, ounce: 28.35, ounces: 28.35 };
-    const all = [...text.matchAll(/(?<![\d/])(\d+\s*\/\s*\d+|\d*[.,]?\d+)\s*(mg|milligrams|grams?|gr|gm|g|ounces?|oz)\b(?!\s*(?:per|\/)\s)/gi)]
-      .filter((m) => /(?:net|wt|weight|contents?|contains|peso|contenido)\b[^\n]{0,40}$/i.test(text.slice(Math.max(0, m.index - 60), m.index)) || text.split('\n').some((l) => l.trim() === m[0].trim()))
-      .map((m) => { const [a, b] = m[1].replace(',', '.').split('/').map(Number); const u = m[2].toLowerCase(); return { metric: !u.startsWith('o'), g: (b ? a / b : a) * unit[u] }; })
+    const unit = { mg: 0.001, milligrams: 0.001, g: 1, gr: 1, gm: 1, gram: 1, grams: 1, oz: 28.35, ounce: 28.35, ounces: 28.35, lb: 453.6, lbs: 453.6 };
+    const t = text.replace(/(net ?wt\.?|weight|contents:?)(?=\d)/gi, '$1 ')
+      .replace(/\d[\dOo]*(?= ?(?:mg|g)\b)/g, (n) => n.replace(/[Oo]/g, '0')).replace(/\b(\d),(\d{3})(?= ?mg\b)/gi, '$1$2')
+      .replace(/(\d+ )?([¼½¾⅛])/g, (_, a, f) => String(Number(a || 0) + { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅛': 0.125 }[f]))
+      .replace(/\b(\d+)[ -](\d)\s*\/\s*(\d)(?= ?(?:oz|ounce|lb))/gi, (_, a, b, c) => String(Number(a) + b / c));
+    const all = [...t.matchAll(/(?<![\d/.])(\d+\s*\/\s*\d+|\d*[.,]?\d+)\s*(mg|milligrams|grams?|gr|gm|g|ounces?|oz|lbs?)\b(?!\s*(?:per|\/)\s)/gi)]
+      .filter((m) => {
+        const before = t.slice(Math.max(0, m.index - 60), m.index).split('\n'); const line = before.at(-1); const rest = t.slice(m.index + m[0].length).split('\n')[0];
+        if (/fruits?|weigh(?:s|ing)?\b|average|apply[^:]*$|heads?\b|up to/i.test(line) || /^[^\n]{0,12}fruit/i.test(rest)) return false;
+        return /(?:net|wt|weight|contents?|contains|minimum of|peso|poids|contenido)\b[^\n]{0,40}$/i.test(line) || /^\W*(?:net|packet|lot)\b/i.test(rest) || (!line.trim() && !rest.trim());
+      })
+      .map((m) => { const [a, b] = m[1].replace(',', '.').split('/').map(Number); const u = m[2].toLowerCase(); return { metric: /^[mg]/.test(u), g: (b ? a / b : a) * unit[u] }; })
       .filter((x) => x.g > 0.005 && x.g < 1000);
     return (all.find((x) => x.metric) || all[0])?.g ?? null;
   }
@@ -266,7 +306,11 @@ const Packet = (() => {
     const type = mix ? 'Flower' : plant && plant.type !== 'Other' ? plant.type : !plant && latin ? LATIN[latin] : '';
     const brand = findBrand(lines);
     const { name, others } = findName(lines, plant, named?.row, brand);
-    return { name, others, type, brand, days: findDays(text), germ: findGerm(text), year: findYear(text), more: findDetails(text), grams: findGrams(text) };
+    const more = findDetails(text);
+    // In a row of boxes ("78 DAYS | 30 SEEDS") the number sits right above its own word.
+    const above = (s) => words.filter((n) => /^\d{1,4}$/.test(n.text.trim()) && Math.abs(n.x - s.x) < s.w * 0.6 && s.y > n.y && s.y - n.y < (n.h + s.h) * 1.2).sort((a, b) => b.y - a.y)[0];
+    more.count ??= digits(words.filter((w) => /^(?:organic )?(?:seeds|semillas)$/i.test(w.text.trim())).map(above).find(Boolean)?.text.trim() || '');
+    return { name, others, type, brand, days: findDays(text), germ: findGerm(text), year: findYear(text), more, grams: findGrams(text) };
   }
 
   return { understand, findDetails, findGrams };

@@ -95,7 +95,7 @@ const Words = (() => {
   /* Every piece of text found: { text, sure, x, y, w, h, t }, t being its tilt. */
   async function readOne(src, side = 960) {
     const m = await start(); const lines = []; let rest = 0;
-    for (const box of (await find(m, src, side)).slice(0, 120)) {
+    for (const box of (await find(m, src, side)).slice(0, 300)) {
       if (performance.now() - rest > 60) { await new Promise((r) => setTimeout(r)); rest = performance.now(); } // lets taps through
       const upright = box.h > box.w * 1.5;
       let best = null;

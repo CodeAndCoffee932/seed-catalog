@@ -44,7 +44,7 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 
 ## Changing the app
 
-When any file changes, raise the number in `sw.js` (`seed-catalog-v13`) and `VERSION` in `app.js` together. Phones then offer the update.
+When any file changes, raise the number in `sw.js` (`seed-catalog-v14`) and `VERSION` in `app.js` together. Phones then offer the update.
 
 If a phone is stuck on an old copy, open `fresh.html` at the app's address in Safari. It clears the old app files, never the seeds. Give the icon and `app.webmanifest` new file names when they change, because phones hold on to the old ones.
 
