@@ -157,6 +157,45 @@ const Packet = (() => {
     return m ? inRange(Number(m[1]), 1, 100) : null;
   }
 
+  /* Planting facts from the back of the packet. Each must sit next to its own label. */
+  function findDetails(text) {
+    const size = '((?:\\d+\\s*[- ]?\\s*)?(?:\\d\\s*/\\s*\\d|[¼½¾⅛])|\\d+(?:\\.\\d+)?)';
+    const span = `${size}(?:\\s*(?:-|–|—|to)\\s*${size})?\\s*(inch(?:es)?|in\\b|"|”|″|''|feet|foot|ft\\b|'|’)`;
+    const find = (...tries) => {
+      for (const t of tries) {
+        const m = new RegExp(t, 'i').exec(text);
+        if (!m) continue;
+        const foot = /^(?:f|'$|’)/i.test(m[3]);
+        const one = !m[2] && (m[1] === '1' || /^(?:\d\/\d|[¼½¾⅛])$/.test(m[1]));
+        return `${m[1].trim()}${m[2] ? ` to ${m[2].trim()}` : ''} ${foot ? (one ? 'foot' : 'feet') : one ? 'inch' : 'inches'}`;
+      }
+      return '';
+    };
+    const near = '[^\\d\\n¼½¾⅛]{0,22}';
+    const has = (re) => re.test(text);
+    const sprout = /(?:days? to (?:germinat\w*|emerge\w*|sprout\w*)|germinat\w*|emerge\w*|sprouts?)(?: in| time)?[^\d\n%]{0,12}(\d{1,2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}))?(?!\d|\s*%|\s*°)/i.exec(text);
+    const temp = /(\d{2})\s*°?\s*F?\s*(?:-|–|—|to)\s*(\d{2,3})\s*°\s*F?/i.exec(text);
+    const lot = /\blot\b\s*(?:no\.?|number|#)?\s*[:#.]?\s*([A-Z0-9][A-Z0-9-]{2,14})\b/i.exec(text);
+    const count = /(?:^|[^\d.,])(\d{1,2},\d{3}|\d{1,5})\s*(?:\+\s*)?seeds\b(?!\s*(?:per|every|each|\d|in\b|apart|deep))/im.exec(text);
+    const price = /\$\s?(\d{1,2}\.\d{2})\b/.exec(text);
+    const inside = /\bindeterminate\b/i.test(text); const bush = /(?:^|[^a-z])determinate\b/i.test(text);
+    return {
+      sprout: sprout && Number(sprout[1]) ? `${sprout[1]}${sprout[2] ? ` to ${sprout[2]}` : ''}` : '',
+      temp: temp && Number(temp[1]) >= 35 && Number(temp[2]) <= 105 && Number(temp[1]) < Number(temp[2]) ? `${temp[1]} to ${temp[2]}°F` : '',
+      depth: find(`depth${near}${span}`, `${span}\\s*deep`),
+      space: find(`(?:plant|seed|thin\\w*)\\s*(?:spacing|to)${near}${span}`, `(?<!row )spacing${near}${span}`, `(?:space|thin)\\b${near}${span}`),
+      rows: find(`rows?\\s*(?:spacing|apart)${near}${span}`, `rows?\\b${near}${span}`),
+      height: find(`height${near}${span}`, `${span}\\s*tall`),
+      sun: has(/full sun\b(?!.{0,6}(?:to|or|\/).{0,3}part)/i) ? 'Full sun' : has(/part(?:ial)?[- ](?:sun|shade)/i) ? 'Part sun' : has(/full shade/i) ? 'Shade' : '',
+      kind: has(/heirloom/i) && !has(/hybrid|\bF1\b/i) ? 'Heirloom' : has(/(?<!non[- ])\bhybrid\b|\bF1\b/i) && !has(/heirloom/i) ? 'Hybrid' : has(/open[- ]pollinated/i) ? 'Open-pollinated' : '',
+      habit: inside === bush ? '' : inside ? 'Indeterminate' : 'Determinate',
+      treat: has(/stratif/i) ? 'Cold stratify (chill)' : has(/scarif/i) ? 'Scarify (nick or sand)' : has(/soak\w* (?:the )?seeds?|seeds? .{0,12}soak/i) ? 'Soak' : '',
+      lot: lot && /\d/.test(lot[1]) ? lot[1] : '',
+      count: count ? inRange(Number(count[1].replace(',', '')), 2, 50000) : null,
+      price: price ? price[1] : '',
+    };
+  }
+
   /* words = [{ text, x, y, w, h, t }]. Gives back only what it found. */
   function understand(words) {
     const lines = rows(words, 1.1);
@@ -176,8 +215,8 @@ const Packet = (() => {
     const type = mix ? 'Flower' : plant && plant.type !== 'Other' ? plant.type : !plant && latin ? LATIN[latin] : '';
     const brand = findBrand(lines);
     const { name, others } = findName(lines, plant, named?.row, brand);
-    return { name, others, type, brand, days: findDays(text), germ: findGerm(text), year: findYear(text) };
+    return { name, others, type, brand, days: findDays(text), germ: findGerm(text), year: findYear(text), more: findDetails(text) };
   }
 
-  return { understand };
+  return { understand, findDetails };
 })();

@@ -310,6 +310,7 @@ const Garden = (() => {
       cropList(bed, entries),
       first.length > 0 && h('div', { className: 'chips wrap' }, first.map((e) => h('button', { type: 'button', className: 'chip', onclick: () => change(first.filter((x) => x !== e)) }, `Take out ${nameOf(e)}`))),
       h('div', { className: 'field' }, add),
+      h('button', { type: 'button', className: 'second wide', onclick: () => Care.showBedRecord(bed, () => showBed(bed)) }, 'Soil and bed record'),
       h('button', { type: 'button', className: 'second wide', onclick: () => showBedForm(bed) }, 'Edit bed size, sun or name'),
     ], { closeLabel: 'Back', leave: backTo(show) });
   }

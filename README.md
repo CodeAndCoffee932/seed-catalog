@@ -7,6 +7,12 @@ A free seed inventory app for iPhone. It runs from the Home Screen, with no App 
 - **Counts** with + and −, plus flags for Low, Out and Old seed.
 - **Germination rate** for each seed, from the packet or your own test.
 - **Garden map**: label the beds on a picture from above, and get a suggested plan for each bed, with crop rotation.
+- **Today**: jobs to do now, missed and coming up, your own jobs, and a seed shopping list. Checking off a job moves the ones that depend on it.
+- **Wish list** and a warning when you already have a variety.
+- **Seed details** such as depth, spacing, height, sun, lot number and price, plus germination tests and how many seeds to start.
+- **Kitchen**: harvest log, yearly goals, how much to grow for a number of jars, and a pantry.
+- **Garden care**: soil and bed records, seed trays, tools and compost.
+- **Library**: herbs, seed saving and printable planner pages.
 - **Calendar** for starting seeds, planting out and second sowings, counted from your average frosts.
 - **Packet reader**: a photo of the packet fills in the name, type, brand, days, germination, year and barcode it can read.
 - **Example photos** of the grown plant and harvest for each vegetable.
@@ -18,7 +24,7 @@ A free seed inventory app for iPhone. It runs from the Home Screen, with no App 
 ## Good to know
 
 - A barcode holds only a number, so the app can't look up the variety name by itself.
-- Seeds and photos are saved only on that phone. Use **Backup** often, and keep the file somewhere else.
+- Seeds and photos are saved only on that phone. Use **Backup** (under More) often, and keep the file somewhere else.
 - The "Old" flag uses typical seed life by type. Change the numbers in `SEED_LIFE` at the top of `app.js`.
 
 ## Try it on this Mac
@@ -35,9 +41,13 @@ Then open http://localhost:8141.
 
 Keep the same web address later on: the saved seeds belong to that address. Make a backup before moving it.
 
+## Changing the app
+
+When any file changes, raise the number in `sw.js` (`seed-catalog-v7`) and `VERSION` in `app.js` together. Phones then offer the update.
+
 ## Files
 
-`app.js` screens · `guide.js` planting times and companions · `planner.js` bed planning · `garden.js` garden map · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
+`app.js` screens · `guide.js` planting times and companions · `planner.js` bed planning · `garden.js` garden map · `today.js` jobs and shopping list · `kitchen.js` harvests and pantry · `care.js` soil, trays and tools · `library.js` herbs, seed saving and printing · `store.js` saving, photos and backups · `scanner.js` barcodes · `sw.js` offline use ·
 `vendor/zxing` the barcode reader
 
 ## Credits

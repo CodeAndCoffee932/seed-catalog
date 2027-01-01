@@ -2,6 +2,28 @@
    own database (IndexedDB); nothing is sent anywhere. */
 const Store = (() => {
   const DB_NAME = 'seed-catalog';
+
+  /* The extra facts a seed can have. The form, seed page, backup and spreadsheet
+     all use this list, so a new line here shows up in every one of them. */
+  const DETAILS = {
+    sprout: { label: 'Days to sprout', hint: '7 to 14' },
+    temp: { label: 'Soil temperature to sprout', hint: '70 to 85°F' },
+    depth: { label: 'Planting depth', hint: '1/4 inch' },
+    space: { label: 'Space between plants', hint: '24 inches' },
+    rows: { label: 'Space between rows', hint: '36 inches' },
+    height: { label: 'Full-grown height', hint: '5 feet' },
+    sun: { label: 'Sunlight', pick: ['Full sun', 'Part sun', 'Shade'] },
+    kind: { label: 'Kind of seed', pick: ['Heirloom', 'Hybrid', 'Open-pollinated'] },
+    habit: { label: 'Growth', pick: ['Determinate', 'Indeterminate'] },
+    treat: { label: 'Before planting', pick: ['Soak', 'Cold stratify (chill)', 'Scarify (nick or sand)'] },
+    care: { label: 'Soil and water' },
+    resist: { label: 'Disease resistance' },
+    lot: { label: 'Lot number' },
+    count: { label: 'Seeds in a packet', type: 'number', step: '1' },
+    price: { label: 'Price paid ($)', type: 'number', step: '0.01' },
+    bought: { label: 'Bought on', type: 'date' },
+    link: { label: 'Web page', type: 'url', hint: 'https://' },
+  };
   let opening;
 
   function open() {
@@ -80,6 +102,17 @@ const Store = (() => {
   async function getGarden() {
     return (await read('garden', (g) => g.get('garden'))) || null;
   }
+  /* Finished jobs and your own jobs, kept beside the garden map:
+     { id, done: { key: '2027-03-01' or 'skip' }, own: [{ id, text, date, done }] }. */
+  const getTasks = async () => (await read('garden', (g) => g.get('tasks'))) || { id: 'tasks', done: {}, own: [] };
+  const saveTasks = (tasks) => write((s, p, g) => g.put(tasks));
+  /* One saved record per extra section (kitchen, beds and so on), kept as { id, ... }.
+     Each section checks its own record with clean() when a backup is brought back. */
+  const SECTIONS = { kitchen: () => Kitchen, care: () => Care };
+  const getDoc = async (id) => (await read('garden', (g) => g.get(id))) || null;
+  const saveDoc = (doc) => write((s, p, g) => g.put(doc));
+  const allEntries = () => read('journal', (j) => j.getAll());
+
   const saveGarden = (garden) => write((s, p, g) => (garden ? g.put(garden) : g.delete('garden')));
 
   /* An entry is { id, seedId, date, rating, harvest, notes, photos: [Blob] }, newest first. */
@@ -160,14 +193,36 @@ const Store = (() => {
     }
     const saved = await getGarden();
     const garden = saved && { ...saved, photo: await toDataUrl(saved.photo) };
-    const settings = { frost: Guide.frost(), fallFrost: Guide.fallFrost() };
-    return new Blob([JSON.stringify({ app: 'seed-catalog', version: 1, savedAt: new Date().toISOString(), seeds, photos, journal, garden, settings })],
+    const tasks = await getTasks();
+    const docs = (await Promise.all(Object.keys(SECTIONS).map(getDoc))).filter(Boolean);
+    const settings = { frost: Guide.frost(), fallFrost: Guide.fallFrost(), me: Today.me() };
+    return new Blob([JSON.stringify({ app: 'seed-catalog', version: 1, savedAt: new Date().toISOString(), seeds, photos, journal, garden, tasks, docs, settings })],
       { type: 'application/json' });
   }
 
   const isPicture = (s) => typeof s === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(s);
   const text = (v) => (typeof v === 'string' ? v : '');
   const number = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const isDay = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v);
+
+  function readDetails(s) {
+    return Object.fromEntries(Object.entries(DETAILS).map(([key, d]) => {
+      if (d.type === 'number') return [key, number(s[key])];
+      if (d.type === 'date') return [key, isDay(s[key]) ? s[key] : ''];
+      if (d.pick) return [key, d.pick.includes(s[key]) ? s[key] : ''];
+      return [key, text(s[key])];
+    }));
+  }
+  const readTests = (list) => (Array.isArray(list) ? list : [])
+    .filter((t) => t && isDay(t.date) && number(t.planted) && number(t.sprouted) !== null && t.sprouted <= t.planted)
+    .map((t) => ({ date: t.date, planted: t.planted, sprouted: t.sprouted }));
+
+  function readTasks(t) {
+    const done = Object.fromEntries(Object.entries(t?.done && typeof t.done === 'object' ? t.done : {}).filter(([, v]) => v === 'skip' || isDay(v)));
+    const own = (Array.isArray(t?.own) ? t.own : []).filter((o) => o && text(o.id) && text(o.text) && isDay(o.date))
+      .map((o) => ({ id: o.id, text: o.text, date: o.date, done: isDay(o.done) ? o.done : '' }));
+    return { done, own };
+  }
 
   function readGarden(g) {
     if (!g || !isPicture(g.photo) || !Array.isArray(g.beds)) return null;
@@ -201,6 +256,7 @@ const Store = (() => {
       lowAt: number(s.lowAt), year: number(s.year), place: text(s.place), days: number(s.days),
       germ: number(s.germ) !== null && s.germ <= 100 ? s.germ : null,
       months: Array.isArray(s.months) ? s.months.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12) : [],
+      wish: s.wish === true, tests: readTests(s.tests), ...readDetails(s),
       notes: text(s.notes), thumb: isPicture(s.thumb) ? s.thumb : '', updatedAt: text(s.updatedAt),
     }));
     const ids = new Set(seeds.map((s) => s.id));
@@ -211,16 +267,23 @@ const Store = (() => {
       .map((e) => ({ id: e.id, seedId: e.seedId, date: e.date, rating: text(e.rating), harvest: text(e.harvest), notes: text(e.notes),
         photos: (Array.isArray(e.photos) ? e.photos : []).filter(isPicture).map(fromDataUrl) }));
     const monthDay = (v) => (/^\d\d-\d\d$/.test(v || '') ? v : null);
-    return { seeds, photos, journal, garden: readGarden(data.garden), frost: monthDay(data.settings?.frost), fallFrost: monthDay(data.settings?.fallFrost) };
+    const me = { name: text(data.settings?.me?.name), place: text(data.settings?.me?.place) };
+    const docs = (Array.isArray(data.docs) ? data.docs : []).filter((d) => d && Object.hasOwn(SECTIONS, d.id))
+      .map((d) => ({ ...SECTIONS[d.id]().clean(d), id: d.id }));
+    return { docs, seeds, photos, journal, garden: readGarden(data.garden), tasks: readTasks(data.tasks), me, frost: monthDay(data.settings?.frost), fallFrost: monthDay(data.settings?.fallFrost) };
   }
 
   /* Seeds in the backup replace the copies here; other seeds are left alone. */
-  async function restore({ seeds, photos, journal = [], garden = null }) {
+  async function restore({ seeds, photos, journal = [], garden = null, docs = [], tasks = { done: {}, own: [] } }) {
+    const now = await getTasks();
+    const ids = new Set(tasks.own.map((o) => o.id));
     const old = (await Promise.all(seeds.map((s) => photosFor(s.id)))).flat();
     return write((s, p, g, j) => {
       old.forEach((x) => p.delete(x.id));
       journal.forEach((x) => j.put(x));
       if (garden) g.put(garden);
+      docs.forEach((d) => g.put(d));
+      g.put({ id: 'tasks', done: { ...now.done, ...tasks.done }, own: [...now.own.filter((o) => !ids.has(o.id)), ...tasks.own] });
       seeds.forEach((x) => s.put(x));
       photos.forEach((x) => p.put(x));
     });
@@ -229,7 +292,7 @@ const Store = (() => {
   function csv(seeds) {
     const columns = [['Name', 'name'], ['Type', 'type'], ['Brand', 'brand'], ['Barcode', 'barcode'], ['Quantity', 'qty'],
       ['Unit', 'unit'], ['Low at', 'lowAt'], ['Packed for year', 'year'], ['Stored in', 'place'], ['Days to harvest', 'days'], ['Germination %', 'germ'],
-      ['Sow months', 'months'], ['Notes', 'notes']];
+      ['Sow months', 'months'], ['Wish list', 'wish'], ...Object.entries(DETAILS).map(([key, d]) => [d.label, key]), ['Notes', 'notes']];
     const cell = (v) => {
       let t = Array.isArray(v) ? v.join(' ') : String(v ?? '');
       if (typeof v === 'string' && /^[=+\-@]/.test(t)) t = `'${t}`; // stop spreadsheets running it as a formula
@@ -239,5 +302,5 @@ const Store = (() => {
     return new Blob(['\ufeff' + rows.map((r) => r.join(',')).join('\r\n')], { type: 'text/csv' });
   }
 
-  return { getGarden, saveGarden, journalFor, saveEntry, removeEntry, allSeeds, photosFor, save, saveSeed, remove, cleanCode, toCanvas, shrink, thumbnail, backup, readBackup, restore, csv };
+  return { DETAILS, getTasks, saveTasks, getDoc, saveDoc, allEntries, getGarden, saveGarden, journalFor, saveEntry, removeEntry, allSeeds, photosFor, save, saveSeed, remove, cleanCode, toCanvas, shrink, thumbnail, backup, readBackup, restore, csv };
 })();

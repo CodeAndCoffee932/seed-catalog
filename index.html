@@ -14,7 +14,7 @@
 </head>
 <body>
   <header class="top">
-    <h1>Seed Catalog</h1>
+    <div class="title"><h1>Seed Catalog</h1><button type="button" id="btn-plan" class="second small">Calendar</button></div>
     <p id="summary" aria-live="polite"></p>
     <input id="search" type="search" placeholder="Search name, brand, place or barcode" aria-label="Search seeds" autocomplete="off">
     <div id="filters" class="chips" role="group" aria-label="Filter seeds"></div>
@@ -26,11 +26,11 @@
   </main>
 
   <nav class="bar" aria-label="Main">
+    <button type="button" id="btn-today">Today</button>
     <button type="button" id="btn-garden">Garden</button>
-    <button type="button" id="btn-plan">Calendar</button>
     <button type="button" id="btn-scan" class="scan">Scan</button>
     <button type="button" id="btn-add">Add</button>
-    <button type="button" id="btn-more">Backup</button>
+    <button type="button" id="btn-more">More</button>
   </nav>
 
   <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
@@ -46,6 +46,10 @@
   <script src="words.js"></script>
   <script src="packet.js"></script>
   <script src="garden.js"></script>
+  <script src="kitchen.js"></script>
+  <script src="care.js"></script>
+  <script src="library.js"></script>
+  <script src="today.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -63,11 +63,11 @@ const Guide = (() => {
     // Warm crops: three weeks after the first planting ends. Cool crops: a three-week window near the end.
     const first = a.warm ? day(year, frost(), t.out[1] * 7 + 6 + 21) : new Date(last.getFullYear(), last.getMonth(), last.getDate() - 20);
     if (first > last || first < day(year, frost(), 35)) return [];
-    if (!a.inside) return [{ job: 'Sow second round', sow: true, second: true, from: first, to: last }];
+    if (!a.inside) return [{ k: 'out2', job: 'Sow second round', sow: true, second: true, from: first, to: last }];
     const back = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - a.inside * 7);
     return [
-      { job: 'Start second round in pots', sow: true, second: true, from: back(first), to: back(last) },
-      { job: 'Plant second round outside', sow: false, second: true, from: first, to: last },
+      { k: 'inside2', job: 'Start second round in pots', sow: true, second: true, from: back(first), to: back(last) },
+      { k: 'out2', job: 'Plant second round outside', sow: false, second: true, from: first, to: last },
     ];
   }
 
@@ -76,11 +76,24 @@ const Guide = (() => {
     const t = TIMES[type];
     if (!t) return [];
     const span = (from, to) => ({ from: day(year, frost(), from * 7), to: day(year, frost(), to * 7 + 6) });
-    if (!t.inside) return [{ job: 'Sow outside', sow: true, ...span(t.out[0], t.out[1]) }];
+    if (!t.inside) return [{ k: 'out', job: 'Sow outside', sow: true, ...span(t.out[0], t.out[1]) }];
     return [
-      { job: 'Start indoors', sow: true, ...span(t.out[0] - t.inside[1], t.out[1] - t.inside[0]) },
-      { job: t.either ? 'Plant outside, or sow there' : 'Plant outside', sow: Boolean(t.either), ...span(t.out[0], t.out[1]) },
+      { k: 'inside', weeks: t.inside[0], job: 'Start indoors', sow: true, ...span(t.out[0] - t.inside[1], t.out[1] - t.inside[0]) },
+      { k: 'out', either: Boolean(t.either), job: t.either ? 'Plant outside, or sow there' : 'Plant outside', sow: Boolean(t.either), ...span(t.out[0], t.out[1]) },
     ];
+  }
+
+  /* What to do when a planting date was missed. */
+  function late(seed, j, year, typical, today = new Date()) {
+    const t = TIMES[seed.type];
+    const say = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const again = second(seed, year).find((x) => x.to >= today);
+    if (j.k.endsWith('2')) return 'Too late for a second round this year.';
+    if (t.out[0] >= 0 || t.out[1] > 0) { // warm-weather crops can go in late if there is time before frost
+      const last = day(year, fallFrost(), -(seed.days || typical || 75) - 14 - (j.k === 'inside' ? t.inside[0] * 7 : 0));
+      return last >= today ? `There is still time. Do it by ${say(last)}.` : 'Not enough warm days are left this year.';
+    }
+    return again ? `It likes cool weather. The second round starts ${say(again.from)}.` : 'Past its best time. It may not do as well now.';
   }
 
   /* ---------- Companions ----------
@@ -173,5 +186,5 @@ const Guide = (() => {
     return good ? { score: 1, evidence: good[2], why: good[3] } : { score: 0 };
   }
 
-  return { ZONE, frost, setFrost, fallFrost, setFallFrost, season, day, jobs, second, companions, match };
+  return { late, ZONE, frost, setFrost, fallFrost, setFallFrost, season, day, jobs, second, companions, match };
 })();
