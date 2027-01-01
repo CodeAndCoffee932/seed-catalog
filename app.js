@@ -1,5 +1,5 @@
 /* Shown on the Backup screen. Keep it the same as the number in sw.js. */
-const VERSION = 9;
+const VERSION = 10;
 
 /* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 

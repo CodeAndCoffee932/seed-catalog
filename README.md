@@ -1,6 +1,6 @@
-# Seed Catalog
+# Gather & Grow
 
-A free seed inventory app for iPhone. It runs from the Home Screen, with no App Store, account or subscription.
+A free seed and garden app for iPhone. It runs from the Home Screen, with no App Store, account or subscription.
 
 - **Scan** a packet's barcode. A new code opens a form to fill in once; after that, scanning it opens the seed.
 - **Photos** of the packet or the seeds, taken in the app or chosen from the phone.
@@ -44,7 +44,9 @@ Keep the same web address later on: the saved seeds belong to that address. Make
 
 ## Changing the app
 
-When any file changes, raise the number in `sw.js` (`seed-catalog-v9`) and `VERSION` in `app.js` together. Phones then offer the update.
+When any file changes, raise the number in `sw.js` (`seed-catalog-v10`) and `VERSION` in `app.js` together. Phones then offer the update.
+
+The app was first called Seed Catalog. The storage, backup and web address names still say `seed-catalog`: changing them would lose saved seeds.
 
 ## Files
 

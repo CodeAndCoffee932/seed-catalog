@@ -252,7 +252,7 @@ const Store = (() => {
     let data;
     try { data = JSON.parse(json); } catch { data = null; }
     if (data?.app !== 'seed-catalog' || !Array.isArray(data.seeds) || !Array.isArray(data.photos)) {
-      throw new Error('That file is not a Seed Catalog backup.');
+      throw new Error('That file is not a Gather & Grow backup.');
     }
     if (data.version !== 1) throw new Error('That backup came from a newer version of this app.');
     const seeds = data.seeds.filter((s) => s && text(s.id) && text(s.name)).map((s) => ({

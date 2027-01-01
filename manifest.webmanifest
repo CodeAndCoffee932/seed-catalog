@@ -1,7 +1,7 @@
 {
-  "name": "Seed Catalog",
-  "short_name": "Seeds",
-  "description": "Track seed inventory with barcodes and photos.",
+  "name": "Gather & Grow",
+  "short_name": "Gather & Grow",
+  "description": "Seeds, garden plans, harvests and pantry in one place.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
