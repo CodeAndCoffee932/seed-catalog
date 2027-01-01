@@ -1,5 +1,5 @@
 /* Shown on the Backup screen. Keep it the same as the number in sw.js. */
-const VERSION = 7;
+const VERSION = 8;
 
 /* The screens: seed list, scan, seed details, planting plan, add/edit form and backup. */
 
@@ -747,6 +747,23 @@ function offerFile(area, blob, filename, onSaved = () => {}) {
   } }, `Save ${filename}`));
 }
 
+/* Looks at the website for a newer version. If there is one, it clears the old app
+   files (never your seeds) and opens the app again. */
+async function checkUpdate() {
+  let latest = 0;
+  try {
+    const res = await fetch(`sw.js?check=${Date.now()}`, { cache: 'no-store' });
+    latest = Number(/seed-catalog-v(\d+)/.exec(res.ok ? await res.text() : '')?.[1]) || 0;
+  } catch (err) { console.error(err); }
+  if (!latest) { toast('Could not check. Make sure you are online and try again.'); return; }
+  if (latest <= VERSION) { toast('You have the newest version.'); return; }
+  try {
+    for (const reg of await navigator.serviceWorker.getRegistrations()) if (reg.scope === new URL('./', location.href).href) await reg.unregister();
+    for (const key of await caches.keys()) if (key.startsWith('seed-catalog-')) await caches.delete(key);
+    location.reload();
+  } catch (err) { fail('The update did not finish. Close the app and open it again.')(err); }
+}
+
 function showBackup() {
   const today = new Date().toLocaleDateString('en-CA'); // 2026-12-29
   const area = h('div', {});
@@ -791,7 +808,9 @@ function showBackup() {
       e.currentTarget.replaceWith(spot);
       offerFile(spot, Store.csv(seeds), `seed-list-${today}.csv`);
     } }, 'Make a spreadsheet'),
-    h('p', { className: 'hint' }, `App version ${VERSION}`),
+    h('h3', {}, 'App update'),
+    h('p', {}, `You have version ${VERSION}. Updating keeps your seeds, photos and records.`),
+    h('button', { type: 'button', className: 'second wide', onclick: checkUpdate }, 'Check for an update'),
   ]);
 }
 
@@ -821,6 +840,7 @@ Store.allSeeds().then(async (all) => { seeds = all; await Garden.load(); await T
 if ('serviceWorker' in navigator) {
   const hadOne = Boolean(navigator.serviceWorker.controller); // the very first visit is not an update
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadOne) { updateReady = true; drawNotice(); } });
+  navigator.serviceWorker.ready.then((reg) => reg.active.postMessage('photos')).catch(console.error);
   navigator.serviceWorker.register('sw.js').then((reg) => {
     // iPhone keeps the app open in the background, so look for updates when it comes back.
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
